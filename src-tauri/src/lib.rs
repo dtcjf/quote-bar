@@ -1,0 +1,114 @@
+mod commands;
+mod domain;
+mod models;
+mod native_tray;
+mod service;
+mod store;
+
+use std::sync::Arc;
+
+use service::AppState;
+use tauri::{
+    ActivationPolicy, Emitter, Manager, PhysicalPosition, WindowEvent,
+    tray::{MouseButton, MouseButtonState, TrayIconEvent},
+};
+use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState, apply_vibrancy};
+
+fn toggle_window(app: &tauri::AppHandle, position: Option<tauri::PhysicalPosition<f64>>) {
+    let Some(window) = app.get_webview_window("main") else { return; };
+    if window.is_visible().unwrap_or(false) {
+        let _ = window.hide();
+        return;
+    }
+    if let Some(position) = position {
+        let width = window.outer_size().map(|size| size.width as f64).unwrap_or(400.0);
+        let x = (position.x - width / 2.0).max(8.0).round() as i32;
+        let y = (position.y + 12.0).round() as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => toggle_window(app, None),
+            "refresh" => {
+                let state = app.state::<Arc<AppState>>().inner().clone();
+                tauri::async_runtime::spawn(async move { let _ = state.refresh_quotes().await; });
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|app, event| {
+            if event.id().as_ref() != native_tray::TRAY_ID { return; }
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                position,
+                ..
+            } = event {
+                toggle_window(app, Some(position));
+            }
+        })
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.handle().set_activation_policy(ActivationPolicy::Accessory)?;
+
+            let settings_path = app.path().app_data_dir()?.join("settings.json");
+            let initial_settings = store::load_settings(&settings_path);
+            let first_run = initial_settings.client_id.is_none();
+            let force_qa_window = std::env::var_os("LONGBRIDGE_TICKER_QA").is_some();
+            let state = Arc::new(AppState::new(app.handle().clone(), settings_path));
+            app.manage(state.clone());
+
+            native_tray::install(
+                initial_settings.display_mode == "ticker",
+                &initial_settings.language,
+            )?;
+            let window = app.get_webview_window("main").expect("main window");
+            apply_vibrancy(
+                &window,
+                NSVisualEffectMaterial::Menu,
+                Some(NSVisualEffectState::Active),
+                Some(20.0),
+            )?;
+            state.start_background_tasks();
+
+            if first_run || force_qa_window { toggle_window(app.handle(), None); }
+            else {
+                let state = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = state.connect().await {
+                        let _ = state.app.emit("nonfatal-error", serde_json::json!({ "message": error }));
+                    }
+                });
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::Focused(false) => { let _ = window.hide(); }
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::connect_longbridge,
+            commands::search_securities,
+            commands::add_watch_item,
+            commands::remove_watch_item,
+            commands::update_settings,
+            commands::refresh_quotes,
+            commands::reset_auth,
+            commands::quit_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Tauri application");
+}

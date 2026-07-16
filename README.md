@@ -1,0 +1,133 @@
+# QuoteBar (一瞥行情Bar)
+
+<p align="center">
+  <img src="docs/images/quote-bar-menu-ticker.png" width="364" alt="QuoteBar showing the Shanghai Composite in the macOS menu bar">
+</p>
+
+<p align="center">
+  A lightweight, native macOS menu-bar ticker for China A-shares, ETFs, and indices, powered by Longbridge OpenAPI.
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+> [!IMPORTANT]
+> QuoteBar is an unofficial client and is not affiliated with or endorsed by Longbridge. Market availability and latency depend on your Longbridge OpenAPI entitlements. Nothing in this project constitutes investment advice.
+
+## Preview
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/images/quote-bar-watchlist.png" alt="QuoteBar watchlist" width="260"><br>
+      <strong>Watchlist</strong>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/quote-bar-search.png" alt="QuoteBar security search" width="260"><br>
+      <strong>Security search</strong>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/quote-bar-settings.png" alt="QuoteBar display settings" width="260"><br>
+      <strong>Display settings</strong>
+    </td>
+  </tr>
+</table>
+
+## Features
+
+- Search and add Shanghai/Shenzhen A-shares, mainland ETFs, and A-share indices.
+- Keep a locally persisted watchlist with remove and manual-refresh actions.
+- Sign in through official Longbridge OAuth without embedding an App Secret or access token in the source code.
+- Receive live quote subscriptions, backed by periodic snapshots for recovery and refresh.
+- Choose between two menu-bar modes:
+  - **Icon popover** — a native monochrome icon opens a translucent quote window.
+  - **Ticker rotation** — the menu bar directly cycles through security name, price, and percentage change.
+- Configure quote refresh, ticker rotation, and launch at login.
+- Switch the interface between English and Simplified Chinese.
+- Follow macOS light/dark appearance with China-market colors: red for gains and green for losses.
+- Use a strict WebView Content Security Policy and controlled Tauri IPC commands.
+
+## Requirements
+
+- macOS 13 or later.
+- Apple Silicon (`arm64`) for the current release build.
+- A Longbridge account with the relevant OpenAPI quote entitlement.
+
+Longbridge OpenAPI quote permissions are separate from permissions in the Longbridge app or website. If authorization succeeds but live quotes are unavailable, verify your OpenAPI entitlements on the Longbridge developer platform.
+
+## First Run
+
+1. Open the DMG and drag **QuoteBar** into **Applications**. On a Chinese macOS installation, the localized app name is **一瞥行情Bar**.
+2. If macOS blocks an unsigned build, Control-click the app in Finder, choose **Open**, and confirm once more.
+3. Open QuoteBar from the menu bar and select **Connect Longbridge**.
+4. Complete OAuth authorization in your browser.
+5. Search by security code or Chinese name, then add results to the watchlist.
+6. Open settings to choose **Icon popover** or **Ticker rotation** mode.
+
+The app dynamically registers an OAuth public client. Longbridge's official SDK caches and refreshes OAuth tokens. QuoteBar stores only its client ID, watchlist, and display preferences; it does not store your account password, App Secret, or plaintext access token in its own settings.
+
+## Menu-Bar Controls
+
+- **Left-click the icon:** show or hide the quote popover.
+- **Right-click the icon:** open QuoteBar, refresh immediately, or quit; menu labels follow the selected language.
+- **Ticker rotation mode:** cycle through the watchlist at the configured interval, with periodic snapshots restoring quote updates when needed.
+- **Reset Longbridge authorization:** disconnect the current session and remove the client ID saved by QuoteBar. OAuth token caching remains managed by the official SDK.
+
+## Development
+
+Install Node.js 20+, npm, stable Rust, and the full Xcode Command Line Tools.
+
+```bash
+npm install
+npm run tauri dev
+```
+
+Run the complete check suite:
+
+```bash
+npm run check
+```
+
+Or run each step independently:
+
+```bash
+npm test
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+Build the macOS application and DMG:
+
+```bash
+npm run tauri build -- --bundles app,dmg
+```
+
+## Project Structure
+
+```text
+src/                         Vite/vanilla JavaScript frontend and popover UI
+src-tauri/src/               Tauri commands, Longbridge service, storage, and tray logic
+src-tauri/tauri.conf.json    macOS window, CSP, and bundle configuration
+docs/images/                 README screenshots
+```
+
+## Security and Distribution
+
+- QuoteBar is read-only: it requests security lists, static information, and quote data, and does not place trades.
+- The WebView uses a strict CSP; the frontend reaches native functionality only through controlled Tauri IPC commands.
+- Local builds are not signed with an Apple Developer ID or notarized. Public distribution should be signed with your own Developer ID Application certificate and submitted for Apple notarization.
+- Never commit Longbridge OAuth caches, account data, or access tokens.
+
+## Technology
+
+- Tauri 2.11
+- Vite 8 and vanilla JavaScript
+- Longbridge Rust SDK 4.3.3
+- `tauri-plugin-autostart` 2.5
+
+## License
+
+Copyright © 2026 QuoteBar contributors.
+
+This project is licensed under the [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`).

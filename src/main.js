@@ -1,0 +1,287 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
+import { formatPercent, formatPrice, formatTime, kindLabel, tone } from './formatters.js';
+
+const $ = (selector) => document.querySelector(selector);
+const elements = {
+  toolbarSearch: $('#toolbarSearch'), connectCard: $('#connectCard'), marketPanel: $('#marketPanel'),
+  connectButton: $('#connectButton'), connectHint: $('#connectHint'), searchInput: $('#searchInput'),
+  searchSpinner: $('#searchSpinner'), searchResults: $('#searchResults'), watchlist: $('#watchlist'),
+  watchCount: $('#watchCount'), emptyState: $('#emptyState'), liveDot: $('#liveDot'),
+  footerText: $('#footerText'), settingsSheet: $('#settingsSheet'), settingsBackdrop: $('#settingsBackdrop'),
+  refreshSelect: $('#refreshSelect'), rotateSelect: $('#rotateSelect'), autostartToggle: $('#autostartToggle'),
+  languageSelect: $('#languageSelect'), modePicker: $('#modePicker'), toast: $('#toast'),
+};
+
+const I18N = {
+  zh: {
+    text: {
+      connectTitle: '把关注的行情，放到菜单栏',
+      connectDescription: '一次授权后即可搜索 A 股、ETF 与沪深指数。应用只申请行情连接，OAuth 令牌由官方 SDK 管理。',
+      watchlistTitle: '我的自选', emptyTitle: '添加第一只自选', emptyDescription: '在上方搜索 A 股、ETF 或指数',
+      settingsTitle: '显示设置', modeLabel: '菜单栏模式', popoverModeTitle: '图标弹窗', popoverModeHint: '点击图标查看全部',
+      tickerPreview: '茅台 1420.00', tickerModeTitle: '行情轮播', tickerModeHint: '菜单栏直接显示',
+      refreshLabel: '行情刷新', refreshHint: '定时补全实时推送', rotateLabel: '轮播间隔', rotateHint: '切换菜单栏证券',
+      autostartLabel: '登录时启动', autostartHint: '静默驻留菜单栏', languageLabel: '语言', languageHint: '界面显示语言',
+      resetAuthButton: '重置 Longbridge 授权', permissionNote: '行情权限与 Longbridge App/Web 权限独立；实际数据以账户的 OpenAPI 行情权限为准。',
+      quitButton: '退出应用',
+    },
+    documentTitle: '一瞥行情Bar', searchPlaceholder: '搜索代码或名称', searchAria: '搜索 A 股、ETF 或指数',
+    refreshAction: '立即刷新', settingsAction: '设置', closeSettings: '关闭设置', connectButton: '连接 Longbridge',
+    connectingButton: '正在连接…', authorizingButton: '等待浏览器授权…', operationFailed: '操作失败',
+    statusDisconnected: '尚未连接 Longbridge', statusConnecting: '正在连接 Longbridge', statusAuthorizing: '等待浏览器授权',
+    liveReady: '实时推送 · 搜索已就绪', liveCatalog: '实时推送 · 正在加载证券清单', liveUpdated: '实时推送 · 更新于',
+    connectHint: '点击后将在系统浏览器打开安全授权页', authorizeHint: '授权完成后此窗口会自动恢复',
+    noSearchResults: '没有找到符合条件的 A 股、ETF 或指数', addWatch: '添加自选', removeWatch: '移除自选', refreshed: '行情已刷新',
+    itemCount: (count) => `${count} 个`, seconds: (value) => `${value} 秒`, languageName: '中文',
+  },
+  en: {
+    text: {
+      connectTitle: 'Quotes, right in your menu bar',
+      connectDescription: 'Authorize once to search mainland A shares, ETFs, and indices. OAuth tokens are managed by the official SDK.',
+      watchlistTitle: 'Watchlist', emptyTitle: 'Add your first symbol', emptyDescription: 'Search for an A share, ETF, or index above',
+      settingsTitle: 'Display settings', modeLabel: 'Menu bar mode', popoverModeTitle: 'Icon popover', popoverModeHint: 'Click the icon to view all',
+      tickerPreview: 'Moutai 1420.00', tickerModeTitle: 'Quote rotation', tickerModeHint: 'Show quotes in the menu bar',
+      refreshLabel: 'Quote refresh', refreshHint: 'Periodic snapshot recovery', rotateLabel: 'Rotation interval', rotateHint: 'Switch the menu bar symbol',
+      autostartLabel: 'Launch at login', autostartHint: 'Stay quietly in the menu bar', languageLabel: 'Language', languageHint: 'Interface language',
+      resetAuthButton: 'Reset Longbridge authorization', permissionNote: 'OpenAPI quote permissions are separate from Longbridge App/Web permissions and depend on your account.',
+      quitButton: 'Quit',
+    },
+    documentTitle: 'QuoteBar', searchPlaceholder: 'Search symbol or name', searchAria: 'Search A shares, ETFs, or indices',
+    refreshAction: 'Refresh now', settingsAction: 'Settings', closeSettings: 'Close settings', connectButton: 'Connect Longbridge',
+    connectingButton: 'Connecting…', authorizingButton: 'Waiting for browser authorization…', operationFailed: 'Operation failed',
+    statusDisconnected: 'Not connected to Longbridge', statusConnecting: 'Connecting to Longbridge', statusAuthorizing: 'Waiting for browser authorization',
+    liveReady: 'Live · Search ready', liveCatalog: 'Live · Loading symbol catalog', liveUpdated: 'Live · Updated',
+    connectHint: 'A secure authorization page will open in your browser', authorizeHint: 'This window will resume after authorization',
+    noSearchResults: 'No matching A shares, ETFs, or indices', addWatch: 'Add to watchlist', removeWatch: 'Remove from watchlist', refreshed: 'Quotes refreshed',
+    itemCount: (count) => `${count}`, seconds: (value) => `${value} sec`, languageName: 'English',
+  },
+};
+
+let snapshot = null;
+let searchResults = [];
+let searchTimer = null;
+let toastTimer = null;
+
+function currentLanguage() {
+  return snapshot?.settings?.language === 'en' ? 'en' : 'zh';
+}
+
+function t(key) {
+  return I18N[currentLanguage()][key];
+}
+
+function applyLanguage() {
+  const language = currentLanguage();
+  const copy = I18N[language];
+  document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
+  document.title = copy.documentTitle;
+  Object.entries(copy.text).forEach(([id, value]) => {
+    const element = $(`#${id}`);
+    if (element) element.textContent = value;
+  });
+  elements.searchInput.placeholder = copy.searchPlaceholder;
+  elements.searchInput.setAttribute('aria-label', copy.searchAria);
+  [['#refreshButton', copy.refreshAction], ['#settingsButton', copy.settingsAction], ['#closeSettings', copy.closeSettings]].forEach(([selector, label]) => {
+    const button = $(selector);
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  });
+  elements.autostartToggle.setAttribute('aria-label', copy.text.autostartLabel);
+  elements.languageSelect.setAttribute('aria-label', copy.text.languageLabel);
+  [elements.refreshSelect, elements.rotateSelect].forEach((select) => {
+    select.querySelectorAll('option').forEach((option) => { option.textContent = copy.seconds(option.value); });
+  });
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
+}
+
+function showToast(message) {
+  clearTimeout(toastTimer);
+  elements.toast.textContent = String(message || t('operationFailed'));
+  elements.toast.hidden = false;
+  toastTimer = setTimeout(() => { elements.toast.hidden = true; }, 3200);
+}
+
+function setBusy(button, busy, label = t('connectingButton')) {
+  button.disabled = busy;
+  const span = button.querySelector('span');
+  if (span) span.textContent = busy ? label : t('connectButton');
+}
+
+function renderConnection() {
+  const phase = snapshot?.status?.phase || 'disconnected';
+  const connected = phase === 'connected';
+  elements.connectCard.hidden = connected;
+  elements.marketPanel.hidden = !connected;
+  elements.toolbarSearch.hidden = !connected;
+  elements.footerText.textContent = connected
+    ? (snapshot.status.catalogReady ? t('liveReady') : t('liveCatalog'))
+    : ({ connecting: t('statusConnecting'), authorizing: t('statusAuthorizing') })[phase] || t('statusDisconnected');
+  elements.liveDot.className = `live-dot ${connected ? 'connected' : ['connecting', 'authorizing'].includes(phase) ? 'connecting' : ''}`;
+  const waiting = ['connecting', 'authorizing'].includes(phase);
+  setBusy(elements.connectButton, waiting, phase === 'authorizing' ? t('authorizingButton') : t('connectingButton'));
+  elements.connectHint.textContent = phase === 'authorizing' ? t('authorizeHint') : t('connectHint');
+}
+
+function renderWatchlist() {
+  const items = snapshot?.watchlist || [];
+  const quotes = snapshot?.quotes || {};
+  elements.watchCount.textContent = t('itemCount')(items.length);
+  elements.emptyState.hidden = items.length > 0;
+  elements.watchlist.innerHTML = items.map((item) => {
+    const quote = quotes[item.symbol] || {};
+    const changeTone = tone(quote.changePercent);
+    return `<article class="quote-row">
+      <div class="quote-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.symbol)} <em class="kind-chip">${kindLabel(item.kind, currentLanguage())}</em></span></div>
+      <div class="quote-price ${changeTone}"><strong>${formatPrice(quote.last, item.kind)}</strong><span>${formatPercent(quote.changePercent, currentLanguage())}</span></div>
+      <button class="remove-button" data-remove="${escapeHtml(item.symbol)}" title="${t('removeWatch')}"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    </article>`;
+  }).join('');
+  const timestamps = Object.values(quotes).map((quote) => quote.timestamp).filter(Number.isFinite);
+  if (timestamps.length) elements.footerText.textContent = `${t('liveUpdated')} ${formatTime(Math.max(...timestamps), currentLanguage())}`;
+}
+
+function renderSettings() {
+  if (!snapshot) return;
+  const settings = snapshot.settings;
+  elements.refreshSelect.value = String(settings.refreshSeconds);
+  elements.rotateSelect.value = String(settings.rotateSeconds);
+  elements.autostartToggle.checked = Boolean(settings.openAtLogin);
+  elements.languageSelect.value = settings.language || 'zh';
+  elements.modePicker.querySelectorAll('button').forEach((button) => button.classList.toggle('active', button.dataset.mode === settings.displayMode));
+}
+
+function render() {
+  if (!snapshot) return;
+  applyLanguage();
+  renderConnection();
+  renderWatchlist();
+  renderSettings();
+}
+
+function renderSearchResults(message = '') {
+  if (message) {
+    elements.searchResults.innerHTML = `<div class="search-message">${escapeHtml(message)}</div>`;
+  } else {
+    elements.searchResults.innerHTML = searchResults.map((item, index) => `<div class="search-result">
+      <div class="result-main"><strong>${escapeHtml(item.name)} <em class="result-kind">${kindLabel(item.kind, currentLanguage())}</em></strong><span>${escapeHtml(item.symbol)}</span></div>
+      <button class="add-button" data-add-index="${index}" title="${t('addWatch')}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>`).join('');
+  }
+  elements.searchResults.hidden = false;
+}
+
+async function connect() {
+  setBusy(elements.connectButton, true);
+  try {
+    snapshot = await invoke('connect_longbridge');
+    render();
+  } catch (error) {
+    showToast(error);
+    snapshot = await invoke('get_state');
+    render();
+  } finally { setBusy(elements.connectButton, false); }
+}
+
+async function runSearch(query) {
+  if (!query.trim()) { elements.searchResults.hidden = true; return; }
+  elements.searchSpinner.hidden = false;
+  try {
+    searchResults = await invoke('search_securities', { query });
+    renderSearchResults(searchResults.length ? '' : t('noSearchResults'));
+  } catch (error) { renderSearchResults(error); }
+  finally { elements.searchSpinner.hidden = true; }
+}
+
+function openSettings(open) {
+  elements.settingsBackdrop.hidden = !open;
+  elements.settingsSheet.classList.toggle('open', open);
+  elements.settingsSheet.setAttribute('aria-hidden', String(!open));
+}
+
+async function updateSettings(patch) {
+  try {
+    snapshot = await invoke('update_settings', { patch });
+    render();
+  } catch (error) { showToast(error); }
+}
+
+elements.connectButton.addEventListener('click', connect);
+$('#settingsButton').addEventListener('click', () => openSettings(true));
+$('#closeSettings').addEventListener('click', () => openSettings(false));
+elements.settingsBackdrop.addEventListener('click', () => openSettings(false));
+$('#quitButton').addEventListener('click', () => invoke('quit_app'));
+$('#refreshButton').addEventListener('click', async () => {
+  try { snapshot = await invoke('refresh_quotes'); render(); showToast(t('refreshed')); }
+  catch (error) { showToast(error); }
+});
+
+elements.searchInput.addEventListener('input', (event) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => runSearch(event.target.value), 260);
+});
+elements.searchInput.addEventListener('keydown', (event) => { if (event.key === 'Escape') elements.searchResults.hidden = true; });
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.search-wrap')) elements.searchResults.hidden = true;
+});
+
+elements.searchResults.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-add-index]');
+  if (!button) return;
+  const item = searchResults[Number(button.dataset.addIndex)];
+  if (!item) return;
+  button.disabled = true;
+  try {
+    snapshot = await invoke('add_watch_item', { item });
+    elements.searchInput.value = '';
+    elements.searchResults.hidden = true;
+    render();
+  } catch (error) { showToast(error); }
+});
+
+elements.watchlist.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-remove]');
+  if (!button) return;
+  try { snapshot = await invoke('remove_watch_item', { symbol: button.dataset.remove }); render(); }
+  catch (error) { showToast(error); }
+});
+
+elements.modePicker.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-mode]');
+  if (button) updateSettings({ displayMode: button.dataset.mode });
+});
+elements.refreshSelect.addEventListener('change', () => updateSettings({ refreshSeconds: Number(elements.refreshSelect.value) }));
+elements.rotateSelect.addEventListener('change', () => updateSettings({ rotateSeconds: Number(elements.rotateSelect.value) }));
+elements.languageSelect.addEventListener('change', () => updateSettings({ language: elements.languageSelect.value }));
+elements.autostartToggle.addEventListener('change', async () => {
+  try {
+    if (elements.autostartToggle.checked) await enable(); else await disable();
+    await updateSettings({ openAtLogin: elements.autostartToggle.checked });
+  } catch (error) { elements.autostartToggle.checked = !elements.autostartToggle.checked; showToast(error); }
+});
+$('#resetAuthButton').addEventListener('click', async () => {
+  try { snapshot = await invoke('reset_auth'); openSettings(false); render(); }
+  catch (error) { showToast(error); }
+});
+
+async function initialize() {
+  await listen('state-changed', ({ payload }) => { snapshot = payload; render(); });
+  await listen('auth-started', ({ payload }) => {
+    if (snapshot) snapshot.status = { ...snapshot.status, phase: 'authorizing', message: payload.message };
+    render();
+  });
+  await listen('nonfatal-error', ({ payload }) => showToast(payload.message));
+
+  try {
+    snapshot = await invoke('get_state');
+    const autostart = await isEnabled().catch(() => snapshot.settings.openAtLogin);
+    if (autostart !== snapshot.settings.openAtLogin) await updateSettings({ openAtLogin: autostart });
+    render();
+  } catch (error) { showToast(error); }
+}
+
+initialize();
