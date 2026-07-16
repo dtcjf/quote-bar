@@ -1,5 +1,6 @@
 mod commands;
 mod domain;
+mod market;
 mod models;
 mod native_tray;
 mod service;

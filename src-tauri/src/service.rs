@@ -17,6 +17,7 @@ use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     domain::{classify, format_tray, from_snapshot, merge_push, rank_catalog},
+    market::{SnapshotRefreshGate, now_unix},
     models::{AppSnapshot, CatalogEntry, ConnectionStatus, QuoteData, SearchResult, Settings, SettingsPatch, WatchItem},
     store::{load_settings, save_settings},
 };
@@ -34,6 +35,7 @@ pub struct AppState {
     catalog_guard: Mutex<()>,
     generation: AtomicUsize,
     rotation_index: AtomicUsize,
+    snapshot_refresh_gate: SnapshotRefreshGate,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             catalog_guard: Mutex::new(()),
             generation: AtomicUsize::new(0),
             rotation_index: AtomicUsize::new(0),
+            snapshot_refresh_gate: SnapshotRefreshGate::default(),
         }
     }
 
@@ -161,6 +164,10 @@ impl AppState {
             while let Some(event) = receiver.recv().await {
                 if state.generation.load(Ordering::SeqCst) != generation { break; }
                 if let PushEventDetail::Quote(push) = event.detail {
+                    state.snapshot_refresh_gate.record_live_quote(
+                        now_unix(),
+                        Some(push.timestamp.unix_timestamp()),
+                    );
                     let mut quotes = state.quotes.write().await;
                     let previous = quotes.remove(&event.symbol).unwrap_or_default();
                     quotes.insert(event.symbol.clone(), merge_push(previous, event.symbol, push));
@@ -237,10 +244,24 @@ impl AppState {
         let Some(context) = self.context.read().await.clone() else { return Ok(()); };
         let symbols: Vec<_> = self.settings.read().await.watchlist.iter().map(|item| item.symbol.clone()).collect();
         if symbols.is_empty() { return Ok(()); }
+        let expected_count = symbols.len();
         let snapshots = context.quote(symbols).await.map_err(|error| format!("刷新行情失败：{error}"))?;
+        let timestamps = snapshots
+            .iter()
+            .map(|snapshot| snapshot.timestamp.unix_timestamp())
+            .filter(|timestamp| *timestamp > 0)
+            .collect::<Vec<_>>();
+        let complete = snapshots.len() == expected_count && timestamps.len() == snapshots.len();
+        let latest_timestamp = timestamps.into_iter().max();
         let mut quotes = self.quotes.write().await;
         for snapshot in snapshots { quotes.insert(snapshot.symbol.clone(), from_snapshot(snapshot)); }
         drop(quotes);
+        if complete {
+            self.snapshot_refresh_gate
+                .record_complete_snapshot(now_unix(), latest_timestamp);
+        } else {
+            self.snapshot_refresh_gate.resume();
+        }
         self.emit_snapshot().await;
         self.update_tray_title().await;
         Ok(())
@@ -293,6 +314,7 @@ impl AppState {
             if !symbols.is_empty() { let _ = context.unsubscribe(symbols, SubFlags::QUOTE).await; }
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
+        self.snapshot_refresh_gate.resume();
         *self.context.write().await = None;
         *self.catalog.write().await = None;
         self.subscribed.write().await.clear();
@@ -328,6 +350,9 @@ impl AppState {
             loop {
                 let seconds = refresh_state.settings.read().await.refresh_seconds;
                 tokio::time::sleep(Duration::from_secs(seconds)).await;
+                if !refresh_state.snapshot_refresh_gate.should_refresh(now_unix()) {
+                    continue;
+                }
                 if let Err(error) = refresh_state.refresh_quotes().await {
                     let _ = refresh_state.app.emit("nonfatal-error", serde_json::json!({ "message": error }));
                 }

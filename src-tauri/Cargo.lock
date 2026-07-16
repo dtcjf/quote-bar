@@ -3440,6 +3440,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-opener",
  "thiserror 2.0.18",
+ "time",
  "tokio",
  "tray-icon",
  "window-vibrancy",
