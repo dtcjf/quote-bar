@@ -6,7 +6,8 @@ mod native_tray;
 mod service;
 mod store;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use service::AppState;
 use tauri::{
@@ -14,6 +15,14 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconEvent},
 };
 use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState, apply_vibrancy};
+
+/// Whether the main window was visible when the last left mouse-down landed
+/// on the tray icon. The mouse-up handler uses it to tell a real toggle
+/// apart from the click that just dismissed the window via focus loss.
+static TRAY_DOWN_VISIBLE: Mutex<bool> = Mutex::new(false);
+/// When the tray menu last closed. A right-click arriving just after a close
+/// is the click that dismissed the menu, not a request to reopen it.
+static LAST_MENU_CLOSE: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn toggle_window(app: &tauri::AppHandle, position: Option<tauri::PhysicalPosition<f64>>) {
     let Some(window) = app.get_webview_window("main") else { return; };
@@ -50,16 +59,57 @@ pub fn run() {
         })
         .on_tray_icon_event(|app, event| {
             if event.id().as_ref() != native_tray::TRAY_ID { return; }
+            let window_visible = || {
+                app.get_webview_window("main")
+                    .map(|window| window.is_visible().unwrap_or(false))
+                    .unwrap_or(false)
+            };
             match event {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Down,
+                    ..
+                } => {
+                    if let Ok(mut slot) = TRAY_DOWN_VISIBLE.lock() {
+                        *slot = window_visible();
+                    }
+                }
                 TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     position,
                     ..
-                } => toggle_window(app, Some(position)),
-                // Right-click needs no handler: tray-icon 0.27 presents the
-                // menu itself (it attaches it only while showing). Adding our
-                // own presentation here would show the menu twice.
+                } => {
+                    let was_visible = TRAY_DOWN_VISIBLE.lock().map(|slot| *slot).unwrap_or(false);
+                    // The mouse-down dismissed the window: clicking the menu
+                    // bar took focus away, so Focused(false) hid it before
+                    // the mouse-up arrived. Showing it again here would make
+                    // the icon unable to close the window — that is the close.
+                    if !(was_visible && !window_visible()) {
+                        toggle_window(app, Some(position));
+                    }
+                }
+                TrayIconEvent::Click {
+                    button: MouseButton::Right,
+                    button_state: MouseButtonState::Down,
+                    ..
+                } => {
+                    // The menu is presented manually (present_menu): the
+                    // crate would re-present it on a second right-click, so
+                    // it could never be dismissed by clicking the icon
+                    // again. A right-click arriving just after a close is
+                    // the click that dismissed the menu, not a reopen.
+                    let recent_close = LAST_MENU_CLOSE
+                        .lock()
+                        .map(|slot| slot.map(|time| time.elapsed() < Duration::from_millis(300)).unwrap_or(false))
+                        .unwrap_or(false);
+                    if !recent_close {
+                        native_tray::present_menu();
+                        if let Ok(mut slot) = LAST_MENU_CLOSE.lock() {
+                            *slot = Some(Instant::now());
+                        }
+                    }
+                }
                 _ => {}
             }
         })

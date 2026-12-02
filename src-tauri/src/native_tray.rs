@@ -115,16 +115,19 @@ mod macos {
         // tray-icon 0.27 attaches the menu only while it is being shown
         // (upstream fix for tauri-apps/tray-icon#355, released in 0.25.1),
         // so building with a menu is safe on macOS 27 again: left-clicks
-        // reach the app and right-click presents the menu by itself. The
-        // 0.2.1 app-level workaround (no menu at build, manual
-        // set_menu/show_menu/set_menu on right-click) is no longer needed
-        // and is removed — keeping it would present the menu twice.
+        // reach the app. But the crate presents the menu itself on
+        // right-click, and a second right-click while it is open re-presents
+        // it at once, so the menu could never be dismissed by clicking the
+        // icon again. The crate's right-click presentation is therefore
+        // switched off and the menu is presented manually (present_menu),
+        // which remembers when it closed.
         let tray = TrayIconBuilder::new()
             .with_id(TRAY_ID)
             .with_title("")
             .with_tooltip(tooltip)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
+            .with_menu_on_right_click(false)
             .build()
             .map_err(|error| format!("创建菜单栏图标失败：{error}"))?;
         if ticker_mode { render_quote(&tray, connecting); } else { render_icon(&tray, &language); }
@@ -137,6 +140,33 @@ mod macos {
             ticker_mode,
         }));
         Ok(())
+    }
+
+    /// Present the tray menu for a right-click.
+    ///
+    /// The crate's own right-click presentation is switched off in
+    /// `install`: a second right-click while the menu is open re-presents
+    /// it at once, so the menu could never be dismissed by clicking the
+    /// icon again. Presenting it here keeps that decision in our hands —
+    /// the caller records when it closed, so the click that dismissed it
+    /// is not mistaken for a request to reopen it.
+    pub fn present_menu() {
+        // Clone the icon out of the thread-local first: `show_menu` blocks
+        // while the menu is open, and a quote refresh arriving in that
+        // window would `borrow_mut` the slot and panic on the outstanding
+        // borrow.
+        let tray = TRAY.with(|slot| slot.borrow().as_ref().map(|state| state.tray.clone()));
+        let Some(tray) = tray else { return; };
+        tray.show_menu();
+        // The crate lights the status item on mouse-down and only clears
+        // the highlight from the left mouseUp handler, so clear it here.
+        if let Some(mtm) = MainThreadMarker::new() {
+            if let Some(status_item) = tray.ns_status_item() {
+                if let Some(button) = status_item.button(mtm) {
+                    button.highlight(false);
+                }
+            }
+        }
     }
 
     /// Screen position (physical pixels, top-left origin) of the centre of the
