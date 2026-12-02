@@ -31,7 +31,34 @@ mod tests {
         let settings = load_settings(&path);
         assert_eq!(settings.display_mode, "popover");
         assert_eq!(settings.language, "zh");
+        assert_eq!(settings.glass_density, 50);
         assert_eq!(settings.refresh_seconds, 15);
+    }
+
+    #[test]
+    fn legacy_settings_default_glass_density_to_50() {
+        let path = std::env::temp_dir().join("quote-bar-legacy-glass-density.json");
+        fs::write(
+            &path,
+            r#"{"version":1,"displayMode":"popover","refreshSeconds":15,"rotateSeconds":6,"openAtLogin":false,"region":"cn","clientId":null,"watchlist":[]}"#,
+        )
+        .unwrap();
+        let settings = load_settings(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(settings.glass_density, 50);
+    }
+
+    #[test]
+    fn glass_density_clamps_to_100() {
+        let path = std::env::temp_dir().join("quote-bar-glass-density-clamp.json");
+        fs::write(
+            &path,
+            r#"{"version":1,"displayMode":"popover","glassDensity":250,"refreshSeconds":15,"rotateSeconds":6,"openAtLogin":false,"region":"cn","clientId":null,"watchlist":[]}"#,
+        )
+        .unwrap();
+        let settings = load_settings(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(settings.glass_density, 100);
     }
 
     #[test]

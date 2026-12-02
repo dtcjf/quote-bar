@@ -297,6 +297,7 @@ impl AppState {
         let mut settings = self.settings.write().await;
         if let Some(mode) = patch.display_mode { settings.display_mode = mode; }
         if let Some(language) = patch.language { settings.language = language; }
+        if let Some(value) = patch.glass_density { settings.glass_density = value; }
         if let Some(value) = patch.refresh_seconds { settings.refresh_seconds = value; }
         if let Some(value) = patch.rotate_seconds { settings.rotate_seconds = value; }
         if let Some(value) = patch.open_at_login { settings.open_at_login = value; }

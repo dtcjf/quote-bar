@@ -76,7 +76,7 @@ pub fn run() {
                 &window,
                 NSVisualEffectMaterial::Menu,
                 Some(NSVisualEffectState::Active),
-                Some(20.0),
+                Some(16.0),
             )?;
             state.start_background_tasks();
 

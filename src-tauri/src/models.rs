@@ -17,6 +17,8 @@ pub struct Settings {
     pub display_mode: String,
     #[serde(default = "default_language")]
     pub language: String,
+    #[serde(default = "default_glass_density")]
+    pub glass_density: u8,
     pub refresh_seconds: u64,
     pub rotate_seconds: u64,
     pub open_at_login: bool,
@@ -29,12 +31,17 @@ fn default_language() -> String {
     "zh".into()
 }
 
+fn default_glass_density() -> u8 {
+    50
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 1,
             display_mode: "popover".into(),
             language: default_language(),
+            glass_density: default_glass_density(),
             refresh_seconds: 15,
             rotate_seconds: 6,
             open_at_login: false,
@@ -54,6 +61,9 @@ impl Settings {
         if self.language != "en" {
             self.language = default_language();
         }
+        // Glass density is a 0-100 slider (0 = clear, 100 = dense); clamp
+        // out-of-range values instead of rejecting older settings files.
+        self.glass_density = self.glass_density.min(100);
         if ![5, 10, 15, 30, 60].contains(&self.refresh_seconds) {
             self.refresh_seconds = 15;
         }
@@ -72,6 +82,7 @@ impl Settings {
         PublicSettings {
             display_mode: self.display_mode.clone(),
             language: self.language.clone(),
+            glass_density: self.glass_density,
             refresh_seconds: self.refresh_seconds,
             rotate_seconds: self.rotate_seconds,
             open_at_login: self.open_at_login,
@@ -86,6 +97,7 @@ impl Settings {
 pub struct PublicSettings {
     pub display_mode: String,
     pub language: String,
+    pub glass_density: u8,
     pub refresh_seconds: u64,
     pub rotate_seconds: u64,
     pub open_at_login: bool,
@@ -98,6 +110,7 @@ pub struct PublicSettings {
 pub struct SettingsPatch {
     pub display_mode: Option<String>,
     pub language: Option<String>,
+    pub glass_density: Option<u8>,
     pub refresh_seconds: Option<u64>,
     pub rotate_seconds: Option<u64>,
     pub open_at_login: Option<bool>,

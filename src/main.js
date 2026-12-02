@@ -11,7 +11,7 @@ const elements = {
   watchCount: $('#watchCount'), emptyState: $('#emptyState'), liveDot: $('#liveDot'),
   footerText: $('#footerText'), settingsSheet: $('#settingsSheet'), settingsBackdrop: $('#settingsBackdrop'),
   refreshSelect: $('#refreshSelect'), rotateSelect: $('#rotateSelect'), autostartToggle: $('#autostartToggle'),
-  languageSelect: $('#languageSelect'), modePicker: $('#modePicker'), toast: $('#toast'),
+  languageSelect: $('#languageSelect'), glassDensitySlider: $('#glassDensitySlider'), modePicker: $('#modePicker'), toast: $('#toast'),
 };
 
 const I18N = {
@@ -24,6 +24,7 @@ const I18N = {
       tickerPreview: '茅台 1420.00', tickerModeTitle: '行情轮播', tickerModeHint: '菜单栏直接显示',
       refreshLabel: '行情刷新', refreshHint: '定时补全实时推送', rotateLabel: '轮播间隔', rotateHint: '切换菜单栏证券',
       autostartLabel: '登录时启动', autostartHint: '静默驻留菜单栏', languageLabel: '语言', languageHint: '界面显示语言',
+      glassDensityLabel: '玻璃浓度', glassDensityHint: '从通透到浓，调节浮层与控件的通透度', glassDensityClear: '通透', glassDensityDense: '浓',
       resetAuthButton: '重置 Longbridge 授权', permissionNote: '行情权限与 Longbridge App/Web 权限独立；实际数据以账户的 OpenAPI 行情权限为准。',
       quitButton: '退出应用',
     },
@@ -45,6 +46,7 @@ const I18N = {
       tickerPreview: 'Moutai 1420.00', tickerModeTitle: 'Quote rotation', tickerModeHint: 'Show quotes in the menu bar',
       refreshLabel: 'Quote refresh', refreshHint: 'Periodic snapshot recovery', rotateLabel: 'Rotation interval', rotateHint: 'Switch the menu bar symbol',
       autostartLabel: 'Launch at login', autostartHint: 'Stay quietly in the menu bar', languageLabel: 'Language', languageHint: 'Interface language',
+      glassDensityLabel: 'Glass density', glassDensityHint: 'From clear to dense — how opaque the floating glass feels', glassDensityClear: 'Clear', glassDensityDense: 'Dense',
       resetAuthButton: 'Reset Longbridge authorization', permissionNote: 'OpenAPI quote permissions are separate from Longbridge App/Web permissions and depend on your account.',
       quitButton: 'Quit',
     },
@@ -90,9 +92,23 @@ function applyLanguage() {
   });
   elements.autostartToggle.setAttribute('aria-label', copy.text.autostartLabel);
   elements.languageSelect.setAttribute('aria-label', copy.text.languageLabel);
+  elements.glassDensitySlider.setAttribute('aria-label', copy.text.glassDensityLabel);
   [elements.refreshSelect, elements.rotateSelect].forEach((select) => {
     select.querySelectorAll('option').forEach((option) => { option.textContent = copy.seconds(option.value); });
   });
+}
+
+// Golden Gate glass density: 0 = clear, 100 = dense. Derives the fill
+// alphas that styles.css reads as --glass-alpha* CSS variables.
+function applyGlassDensity(value) {
+  const density = Math.min(100, Math.max(0, Number(value) || 0));
+  const root = document.documentElement.style;
+  const ratio = density / 100;
+  root.setProperty('--glass-density', String(density));
+  root.setProperty('--glass-alpha', (0.12 + ratio * 0.5).toFixed(3));
+  root.setProperty('--glass-alpha-strong', (0.2 + ratio * 0.55).toFixed(3));
+  root.setProperty('--glass-alpha-soft', (0.06 + ratio * 0.3).toFixed(3));
+  root.setProperty('--glass-alpha-toast', (0.62 + ratio * 0.33).toFixed(3));
 }
 
 function escapeHtml(value) {
@@ -152,6 +168,8 @@ function renderSettings() {
   elements.rotateSelect.value = String(settings.rotateSeconds);
   elements.autostartToggle.checked = Boolean(settings.openAtLogin);
   elements.languageSelect.value = settings.language || 'zh';
+  elements.glassDensitySlider.value = String(settings.glassDensity ?? 50);
+  applyGlassDensity(settings.glassDensity ?? 50);
   elements.modePicker.querySelectorAll('button').forEach((button) => button.classList.toggle('active', button.dataset.mode === settings.displayMode));
 }
 
@@ -257,6 +275,8 @@ elements.modePicker.addEventListener('click', (event) => {
 elements.refreshSelect.addEventListener('change', () => updateSettings({ refreshSeconds: Number(elements.refreshSelect.value) }));
 elements.rotateSelect.addEventListener('change', () => updateSettings({ rotateSeconds: Number(elements.rotateSelect.value) }));
 elements.languageSelect.addEventListener('change', () => updateSettings({ language: elements.languageSelect.value }));
+elements.glassDensitySlider.addEventListener('input', () => applyGlassDensity(elements.glassDensitySlider.value));
+elements.glassDensitySlider.addEventListener('change', () => updateSettings({ glassDensity: Number(elements.glassDensitySlider.value) }));
 elements.autostartToggle.addEventListener('change', async () => {
   try {
     if (elements.autostartToggle.checked) await enable(); else await disable();

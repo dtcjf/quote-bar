@@ -46,7 +46,24 @@
 - Configure quote refresh, ticker rotation, and launch at login.
 - Switch the interface between English and Simplified Chinese.
 - Follow macOS light/dark appearance with China-market colors: red for gains and green for losses.
+- macOS 27 Golden Gate Liquid Glass styling, with an adjustable glass density in settings.
 - Use a strict WebView Content Security Policy and controlled Tauri IPC commands.
+
+## macOS 27 Golden Gate Liquid Glass
+
+QuoteBar 0.2.0 restyles the popover for macOS 27 Golden Gate, the restrained refinement of Liquid Glass:
+
+- The window itself is the outer container: the old inner rounded shell is gone, and content sits directly on the system vibrancy material (window corner radius 16).
+- Glass is used only where it marks a layer or a compact control: the search field is a glass capsule, search results and the settings sheet are floating glass layers, the toast is a glass capsule, icon buttons turn glassy on hover and press, and the connect button is a capsule with a glass-prominent treatment.
+- The watchlist stays a flat list: hairline dividers and a flat hover fill, no glass on rows.
+- Stronger diffusion, darker material edges, and a brighter top highlight; large controls are capsules, small controls are rounded rectangles.
+- **Glass density** in settings (0 = clear, 100 = dense, default 50) tunes how opaque the floating glass feels; it is persisted in `settings.json` alongside the other display preferences.
+- Accessibility: with `prefers-reduced-transparency` the glass becomes solid and all blur is removed; with `prefers-contrast: more`, borders and text contrast are strengthened.
+
+> [!NOTE]
+> The screenshots in `docs/images/` predate this redesign and still show the previous look.
+
+Automated builds: every push to `main` (except `releases/**`) and manual dispatch run the **Build macOS DMG** GitHub Actions workflow, which runs the full check suite, builds the unsigned `.app` and DMG, and uploads the DMG as an artifact kept for 7 days.
 
 ## Requirements
 
