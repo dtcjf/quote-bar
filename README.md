@@ -89,6 +89,10 @@ Settings sheet bottom was clipped: the sheet content (~580px) is taller than the
 
 Left-clicking the tray icon while the window is open now actually closes it. 0.2.5 tried to snapshot visibility on mouse-down, but tray events reach the app asynchronously — by the time that handler ran, the focus-loss hide had already happened, so the snapshot read "hidden" and the mouse-up reopened the window. The fix records when the window hid by losing focus (that event is queued before the tray click events) and suppresses the reopen for 500 ms after such a hide.
 
+### Fixed in 0.2.7
+
+Dark-mode polish: the connect screen illustration's decorative shadow was still black-based and nearly invisible on the dark backdrop; it is now a light shadow so the illustration keeps its depth in dark mode.
+
 ## Requirements
 
 - macOS 13 or later.
