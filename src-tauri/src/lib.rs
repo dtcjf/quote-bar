@@ -166,6 +166,8 @@ pub fn run() {
             commands::search_securities,
             commands::add_watch_item,
             commands::remove_watch_item,
+            commands::move_watch_item,
+            commands::sort_watchlist_by_change,
             commands::update_settings,
             commands::refresh_quotes,
             commands::reset_auth,

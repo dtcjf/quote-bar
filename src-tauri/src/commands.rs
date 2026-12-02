@@ -34,6 +34,18 @@ pub async fn remove_watch_item(symbol: String, state: State<'_, Arc<AppState>>) 
 }
 
 #[tauri::command]
+pub async fn move_watch_item(symbol: String, direction: String, state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, String> {
+    state.move_watch_item(symbol, direction).await?;
+    Ok(state.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn sort_watchlist_by_change(state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, String> {
+    state.sort_watchlist_by_change().await?;
+    Ok(state.snapshot().await)
+}
+
+#[tauri::command]
 pub async fn update_settings(patch: SettingsPatch, state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, String> {
     state.update_settings(patch).await?;
     Ok(state.snapshot().await)

@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use serde::Serialize;
 use time::{Date, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, Weekday};
 
 const NO_PAUSE: i64 = i64::MIN;
@@ -62,6 +63,71 @@ impl SnapshotRefreshGate {
 
 pub fn now_unix() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
+}
+
+/// What the market is doing right now, for the status line at the top of
+/// the popover. Derived from `market_phase`, so the session table lives in
+/// exactly one place; this only splits the closed phase into the cases the
+/// UI wants to name (pre-open, the 9:25-9:30 gap, lunch, after close,
+/// weekend) and tells the UI which timestamp to show next to it.
+/// No holiday calendar exists: on a market holiday this reports the
+/// nominal session (e.g. "trading") while quotes stay stale.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketStatus {
+    /// "auction" | "trading" | "preOpen" | "gap" | "lunch" | "afterClose" | "weekend"
+    pub phase: &'static str,
+    /// Session end (auction/trading only): when this session closes.
+    pub ends_at: Option<i64>,
+    /// Next session start (closed phases only).
+    pub next_open: Option<i64>,
+}
+
+pub fn market_status(now: i64) -> MarketStatus {
+    let offset = china_offset();
+    let local = OffsetDateTime::from_unix_timestamp(now)
+        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+        .to_offset(offset);
+    let today = local.date();
+    match market_phase(now) {
+        MarketPhase::Active { started_at, ends_at } => {
+            let start = OffsetDateTime::from_unix_timestamp(started_at)
+                .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+                .to_offset(offset);
+            let phase = if start.time() == time(9, 15) {
+                "auction"
+            } else {
+                "trading"
+            };
+            MarketStatus {
+                phase,
+                ends_at: Some(ends_at),
+                next_open: None,
+            }
+        }
+        MarketPhase::Closed { next_open } => {
+            let next = OffsetDateTime::from_unix_timestamp(next_open)
+                .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+                .to_offset(offset);
+            let phase = if next.date() == today {
+                match (next.time().hour(), next.time().minute()) {
+                    (9, 15) => "preOpen",
+                    (9, 30) => "gap",
+                    (13, 0) => "lunch",
+                    _ => "afterClose",
+                }
+            } else if is_weekend(today) {
+                "weekend"
+            } else {
+                "afterClose"
+            };
+            MarketStatus {
+                phase,
+                ends_at: None,
+                next_open: Some(next_open),
+            }
+        }
+    }
 }
 
 fn market_phase(now: i64) -> MarketPhase {
@@ -243,5 +309,38 @@ mod tests {
         gate.record_complete_snapshot(after_close, None);
 
         assert!(gate.should_refresh(after_close));
+    }
+
+    #[test]
+    fn market_status_names_each_session_part() {
+        // 2026-07-20 is a Monday.
+        let trading = market_status(cst(2026, Month::July, 20, 10, 0));
+        assert_eq!(trading.phase, "trading");
+        assert_eq!(trading.ends_at, Some(cst(2026, Month::July, 20, 11, 30)));
+        assert_eq!(trading.next_open, None);
+
+        let auction = market_status(cst(2026, Month::July, 20, 9, 20));
+        assert_eq!(auction.phase, "auction");
+        assert_eq!(auction.ends_at, Some(cst(2026, Month::July, 20, 9, 25)));
+
+        let gap = market_status(cst(2026, Month::July, 20, 9, 27));
+        assert_eq!(gap.phase, "gap");
+        assert_eq!(gap.next_open, Some(cst(2026, Month::July, 20, 9, 30)));
+
+        let lunch = market_status(cst(2026, Month::July, 20, 12, 0));
+        assert_eq!(lunch.phase, "lunch");
+        assert_eq!(lunch.next_open, Some(cst(2026, Month::July, 20, 13, 0)));
+
+        let pre_open = market_status(cst(2026, Month::July, 20, 8, 0));
+        assert_eq!(pre_open.phase, "preOpen");
+        assert_eq!(pre_open.next_open, Some(cst(2026, Month::July, 20, 9, 15)));
+
+        let after_close = market_status(cst(2026, Month::July, 20, 16, 0));
+        assert_eq!(after_close.phase, "afterClose");
+        assert_eq!(after_close.next_open, Some(cst(2026, Month::July, 21, 9, 15)));
+
+        let weekend = market_status(cst(2026, Month::July, 18, 10, 0));
+        assert_eq!(weekend.phase, "weekend");
+        assert_eq!(weekend.next_open, Some(cst(2026, Month::July, 20, 9, 15)));
     }
 }

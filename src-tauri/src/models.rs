@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::market::MarketStatus;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchItem {
@@ -155,6 +157,7 @@ pub struct QuoteData {
 pub struct AppSnapshot {
     pub settings: PublicSettings,
     pub status: ConnectionStatus,
+    pub market_status: MarketStatus,
     pub watchlist: Vec<WatchItem>,
     pub quotes: HashMap<String, QuoteData>,
 }

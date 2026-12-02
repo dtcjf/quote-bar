@@ -93,6 +93,10 @@ Left-clicking the tray icon while the window is open now actually closes it. 0.2
 
 Dark-mode polish: the connect screen illustration's decorative shadow was still black-based and nearly invisible on the dark backdrop; it is now a light shadow so the illustration keeps its depth in dark mode.
 
+### Added in 0.2.8
+
+Batch 1 of the watchlist upgrades: clicking a watchlist row expands a detail area (open, high, low, volume, turnover; "--" when a value is missing), only one row expands at a time, and the remove button still works. Each row has hover ↑ ↓ buttons to reorder the watchlist; the order is stored and survives restart, and a new "By change" control sorts the stored list once by change percent, highest first. A status line at the top of the popover shows the market phase — trading, opening auction, pre-open, lunch break, closed, or weekend — with the next transition time (e.g. "Trading · closes 15:00"); it refreshes at least once a minute from local state with no extra network calls. Note: there is no holiday calendar, so on a market holiday the line may say "Trading" while quotes stay stale.
+
 ## Requirements
 
 - macOS 13 or later.

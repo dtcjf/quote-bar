@@ -26,3 +26,16 @@ export function formatTime(unixSeconds, language = 'zh') {
   if (!Number.isFinite(unixSeconds)) return language === 'en' ? 'No updates' : '尚无更新';
   return new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(unixSeconds * 1000));
 }
+
+export function formatVolume(value) {
+  if (!Number.isFinite(value)) return '—';
+  return Math.round(value).toLocaleString('zh-CN');
+}
+
+// Market session times are China Standard Time. Format them in
+// Asia/Shanghai explicitly so the status line is right even if the Mac
+// itself runs in another timezone.
+export function formatMarketTime(unixSeconds) {
+  if (!Number.isFinite(unixSeconds)) return '—';
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(unixSeconds * 1000));
+}

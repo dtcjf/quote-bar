@@ -17,7 +17,7 @@ use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     domain::{classify, format_tray, from_snapshot, merge_push, rank_catalog},
-    market::{SnapshotRefreshGate, now_unix},
+    market::{market_status, now_unix, SnapshotRefreshGate},
     models::{AppSnapshot, CatalogEntry, ConnectionStatus, QuoteData, SearchResult, Settings, SettingsPatch, WatchItem},
     store::{load_settings, save_settings},
 };
@@ -62,6 +62,7 @@ impl AppState {
         AppSnapshot {
             settings: settings.public(),
             status: self.status.read().await.clone(),
+            market_status: market_status(now_unix()),
             watchlist: settings.watchlist,
             quotes: self.quotes.read().await.clone(),
         }
@@ -288,6 +289,56 @@ impl AppState {
         self.quotes.write().await.remove(&symbol);
         self.persist_settings().await?;
         self.sync_subscriptions().await?;
+        self.emit_snapshot().await;
+        self.update_tray_title().await;
+        Ok(())
+    }
+
+    /// Move one watchlist row up or down. The Vec order is the stored
+    /// order, so a move survives restart. Moving past either end, or a
+    /// symbol that is not in the list, is a silent no-op.
+    pub async fn move_watch_item(&self, symbol: String, direction: String) -> Result<(), String> {
+        if direction != "up" && direction != "down" {
+            return Err("方向只能是 up 或 down".into());
+        }
+        let mut settings = self.settings.write().await;
+        let Some(index) = settings.watchlist.iter().position(|item| item.symbol == symbol) else {
+            return Ok(());
+        };
+        let target = if direction == "up" {
+            index.checked_sub(1)
+        } else {
+            index.checked_add(1)
+        };
+        let Some(target) = target.filter(|target| *target < settings.watchlist.len()) else {
+            return Ok(());
+        };
+        settings.watchlist.swap(index, target);
+        drop(settings);
+        self.persist_settings().await?;
+        self.emit_snapshot().await;
+        self.update_tray_title().await;
+        Ok(())
+    }
+
+    /// Reorder the stored watchlist once by latest change percent,
+    /// highest first. Symbols with no quote yet sort to the bottom.
+    pub async fn sort_watchlist_by_change(&self) -> Result<(), String> {
+        let quotes = self.quotes.read().await.clone();
+        let mut settings = self.settings.write().await;
+        settings.watchlist.sort_by(|a, b| {
+            let change = |symbol: &str| {
+                quotes
+                    .get(symbol)
+                    .and_then(|quote| quote.change_percent)
+                    .unwrap_or(f64::MIN)
+            };
+            change(&b.symbol)
+                .partial_cmp(&change(&a.symbol))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        drop(settings);
+        self.persist_settings().await?;
         self.emit_snapshot().await;
         self.update_tray_title().await;
         Ok(())

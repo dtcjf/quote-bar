@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
-import { formatPercent, formatPrice, formatTime, kindLabel, tone } from './formatters.js';
+import { formatMarketTime, formatPercent, formatPrice, formatTime, formatVolume, kindLabel, tone } from './formatters.js';
 
 const $ = (selector) => document.querySelector(selector);
 const elements = {
@@ -9,6 +9,7 @@ const elements = {
   connectButton: $('#connectButton'), connectHint: $('#connectHint'), searchInput: $('#searchInput'),
   searchSpinner: $('#searchSpinner'), searchResults: $('#searchResults'), watchlist: $('#watchlist'),
   watchCount: $('#watchCount'), emptyState: $('#emptyState'), liveDot: $('#liveDot'),
+  marketStatusLine: $('#marketStatusLine'), sortByChangeButton: $('#sortByChange'),
   footerText: $('#footerText'), settingsSheet: $('#settingsSheet'), settingsBackdrop: $('#settingsBackdrop'),
   refreshSelect: $('#refreshSelect'), rotateSelect: $('#rotateSelect'), autostartToggle: $('#autostartToggle'),
   languageSelect: $('#languageSelect'), glassDensitySlider: $('#glassDensitySlider'), modePicker: $('#modePicker'), toast: $('#toast'),
@@ -20,6 +21,7 @@ const I18N = {
       connectTitle: '把关注的行情，放到菜单栏',
       connectDescription: '一次授权后即可搜索 A 股、ETF 与沪深指数。应用只申请行情连接，OAuth 令牌由官方 SDK 管理。',
       watchlistTitle: '我的自选', emptyTitle: '添加第一只自选', emptyDescription: '在上方搜索 A 股、ETF 或指数',
+      sortByChange: '按涨跌幅',
       settingsTitle: '显示设置', modeLabel: '菜单栏模式', popoverModeTitle: '图标弹窗', popoverModeHint: '点击图标查看全部',
       tickerPreview: '茅台 1420.00', tickerModeTitle: '行情轮播', tickerModeHint: '菜单栏直接显示',
       refreshLabel: '行情刷新', refreshHint: '定时补全实时推送', rotateLabel: '轮播间隔', rotateHint: '切换菜单栏证券',
@@ -35,6 +37,8 @@ const I18N = {
     liveReady: '实时推送 · 搜索已就绪', liveCatalog: '实时推送 · 正在加载证券清单', liveUpdated: '实时推送 · 更新于',
     connectHint: '点击后将在系统浏览器打开安全授权页', authorizeHint: '授权完成后此窗口会自动恢复',
     noSearchResults: '没有找到符合条件的 A 股、ETF 或指数', addWatch: '添加自选', removeWatch: '移除自选', refreshed: '行情已刷新',
+    sortByChangeAction: '按涨跌幅排序', moveUp: '上移', moveDown: '下移', toggleDetails: '点击查看详情',
+    detailOpen: '今开', detailHigh: '最高', detailLow: '最低', detailVolume: '成交量', detailTurnover: '成交额',
     itemCount: (count) => `${count} 个`, seconds: (value) => `${value} 秒`, languageName: '中文',
   },
   en: {
@@ -42,6 +46,7 @@ const I18N = {
       connectTitle: 'Quotes, right in your menu bar',
       connectDescription: 'Authorize once to search mainland A shares, ETFs, and indices. OAuth tokens are managed by the official SDK.',
       watchlistTitle: 'Watchlist', emptyTitle: 'Add your first symbol', emptyDescription: 'Search for an A share, ETF, or index above',
+      sortByChange: 'By change',
       settingsTitle: 'Display settings', modeLabel: 'Menu bar mode', popoverModeTitle: 'Icon popover', popoverModeHint: 'Click the icon to view all',
       tickerPreview: 'Moutai 1420.00', tickerModeTitle: 'Quote rotation', tickerModeHint: 'Show quotes in the menu bar',
       refreshLabel: 'Quote refresh', refreshHint: 'Periodic snapshot recovery', rotateLabel: 'Rotation interval', rotateHint: 'Switch the menu bar symbol',
@@ -57,6 +62,8 @@ const I18N = {
     liveReady: 'Live · Search ready', liveCatalog: 'Live · Loading symbol catalog', liveUpdated: 'Live · Updated',
     connectHint: 'A secure authorization page will open in your browser', authorizeHint: 'This window will resume after authorization',
     noSearchResults: 'No matching A shares, ETFs, or indices', addWatch: 'Add to watchlist', removeWatch: 'Remove from watchlist', refreshed: 'Quotes refreshed',
+    sortByChangeAction: 'Sort by change %', moveUp: 'Move up', moveDown: 'Move down', toggleDetails: 'Click for details',
+    detailOpen: 'Open', detailHigh: 'High', detailLow: 'Low', detailVolume: 'Volume', detailTurnover: 'Turnover',
     itemCount: (count) => `${count}`, seconds: (value) => `${value} sec`, languageName: 'English',
   },
 };
@@ -65,6 +72,41 @@ let snapshot = null;
 let searchResults = [];
 let searchTimer = null;
 let toastTimer = null;
+// The one watchlist row with its detail area open (null = none). Kept
+// outside renderWatchlist so a live push re-render does not collapse it.
+let expandedSymbol = null;
+
+// Market status line: phase comes from the backend (Rust market_status),
+// the timestamp is formatted in China Standard Time.
+const MARKET_STATUS = {
+  zh: {
+    trading: (time) => `交易中 · ${time} 收盘`,
+    auction: (time) => `集合竞价 · ${time} 结束`,
+    preOpen: (time) => `未开盘 · ${time} 集合竞价`,
+    gap: (time) => `开盘前 · ${time} 开盘`,
+    lunch: (time) => `午休中 · ${time} 开盘`,
+    afterClose: (time) => `已收盘 · 下个交易日 ${time} 开盘`,
+    weekend: (time) => `周末休市 · 下个交易日 ${time} 开盘`,
+  },
+  en: {
+    trading: (time) => `Trading · closes ${time}`,
+    auction: (time) => `Opening auction · ends ${time}`,
+    preOpen: (time) => `Pre-open · auction ${time}`,
+    gap: (time) => `Pre-open · opens ${time}`,
+    lunch: (time) => `Lunch break · opens ${time}`,
+    afterClose: (time) => `Closed · next session ${time}`,
+    weekend: (time) => `Weekend · next session ${time}`,
+  },
+};
+
+function renderMarketStatus() {
+  const status = snapshot?.marketStatus;
+  if (!status) { elements.marketStatusLine.textContent = ''; return; }
+  const template = MARKET_STATUS[currentLanguage()][status.phase];
+  if (!template) { elements.marketStatusLine.textContent = ''; return; }
+  const time = formatMarketTime(status.phase === 'trading' || status.phase === 'auction' ? status.endsAt : status.nextOpen);
+  elements.marketStatusLine.textContent = template(time);
+}
 
 function currentLanguage() {
   return snapshot?.settings?.language === 'en' ? 'en' : 'zh';
@@ -85,7 +127,7 @@ function applyLanguage() {
   });
   elements.searchInput.placeholder = copy.searchPlaceholder;
   elements.searchInput.setAttribute('aria-label', copy.searchAria);
-  [['#refreshButton', copy.refreshAction], ['#settingsButton', copy.settingsAction], ['#closeSettings', copy.closeSettings]].forEach(([selector, label]) => {
+  [['#refreshButton', copy.refreshAction], ['#settingsButton', copy.settingsAction], ['#closeSettings', copy.closeSettings], ['#sortByChange', copy.sortByChangeAction]].forEach(([selector, label]) => {
     const button = $(selector);
     button.title = label;
     button.setAttribute('aria-label', label);
@@ -159,10 +201,25 @@ function renderWatchlist() {
   elements.watchlist.innerHTML = items.map((item) => {
     const quote = quotes[item.symbol] || {};
     const changeTone = tone(quote.changePercent);
-    return `<article class="quote-row">
-      <div class="quote-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.symbol)} <em class="kind-chip">${kindLabel(item.kind, currentLanguage())}</em></span></div>
-      <div class="quote-price ${changeTone}"><strong>${formatPrice(quote.last, item.kind)}</strong><span>${formatPercent(quote.changePercent, currentLanguage())}</span></div>
-      <button class="remove-button" data-remove="${escapeHtml(item.symbol)}" title="${t('removeWatch')}"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    const expanded = expandedSymbol === item.symbol;
+    const detail = `<div class="quote-detail" ${expanded ? '' : 'hidden'}>
+      <span><i>${t('detailOpen')}</i><b>${formatPrice(quote.open, item.kind)}</b></span>
+      <span><i>${t('detailHigh')}</i><b>${formatPrice(quote.high, item.kind)}</b></span>
+      <span><i>${t('detailLow')}</i><b>${formatPrice(quote.low, item.kind)}</b></span>
+      <span><i>${t('detailVolume')}</i><b>${formatVolume(quote.volume)}</b></span>
+      <span><i>${t('detailTurnover')}</i><b>${formatPrice(quote.turnover, item.kind)}</b></span>
+    </div>`;
+    return `<article class="quote-row${expanded ? ' expanded' : ''}" data-symbol="${escapeHtml(item.symbol)}" tabindex="0" role="button" aria-expanded="${expanded}" title="${t('toggleDetails')}">
+      <div class="quote-main">
+        <div class="quote-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.symbol)} <em class="kind-chip">${kindLabel(item.kind, currentLanguage())}</em></span></div>
+        <div class="quote-price ${changeTone}"><strong>${formatPrice(quote.last, item.kind)}</strong><span>${formatPercent(quote.changePercent, currentLanguage())}</span></div>
+        <div class="move-buttons">
+          <button class="move-button" data-move="up" data-symbol="${escapeHtml(item.symbol)}" title="${t('moveUp')}" aria-label="${t('moveUp')}"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+          <button class="move-button" data-move="down" data-symbol="${escapeHtml(item.symbol)}" title="${t('moveDown')}" aria-label="${t('moveDown')}"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+        <button class="remove-button" data-remove="${escapeHtml(item.symbol)}" title="${t('removeWatch')}"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      </div>
+      ${detail}
     </article>`;
   }).join('');
   const timestamps = Object.values(quotes).map((quote) => quote.timestamp).filter(Number.isFinite);
@@ -185,6 +242,7 @@ function render() {
   if (!snapshot) return;
   applyLanguage();
   renderConnection();
+  renderMarketStatus();
   renderWatchlist();
   renderSettings();
 }
@@ -270,9 +328,42 @@ elements.searchResults.addEventListener('click', async (event) => {
 });
 
 elements.watchlist.addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-remove]');
-  if (!button) return;
-  try { snapshot = await invoke('remove_watch_item', { symbol: button.dataset.remove }); render(); }
+  // The row's own buttons win over the row toggle: a move or remove click
+  // must never also expand or collapse the detail area.
+  const moveButton = event.target.closest('[data-move]');
+  if (moveButton) {
+    try { snapshot = await invoke('move_watch_item', { symbol: moveButton.dataset.symbol, direction: moveButton.dataset.move }); render(); }
+    catch (error) { showToast(error); }
+    return;
+  }
+  const removeButton = event.target.closest('[data-remove]');
+  if (removeButton) {
+    const symbol = removeButton.dataset.remove;
+    try { snapshot = await invoke('remove_watch_item', { symbol }); if (expandedSymbol === symbol) expandedSymbol = null; render(); }
+    catch (error) { showToast(error); }
+    return;
+  }
+  const row = event.target.closest('.quote-row');
+  if (!row) return;
+  const symbol = row.dataset.symbol;
+  expandedSymbol = expandedSymbol === symbol ? null : symbol;
+  renderWatchlist();
+});
+
+// Keyboard: Enter/Space on a focused row toggles its detail area.
+// Buttons inside the row keep their own keyboard behaviour.
+elements.watchlist.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const row = event.target.closest('.quote-row');
+  if (!row || event.target.closest('button')) return;
+  event.preventDefault();
+  const symbol = row.dataset.symbol;
+  expandedSymbol = expandedSymbol === symbol ? null : symbol;
+  renderWatchlist();
+});
+
+elements.sortByChangeButton.addEventListener('click', async () => {
+  try { snapshot = await invoke('sort_watchlist_by_change'); render(); }
   catch (error) { showToast(error); }
 });
 
@@ -310,6 +401,16 @@ async function initialize() {
     if (autostart !== snapshot.settings.openAtLogin) await updateSettings({ openAtLogin: autostart });
     render();
   } catch (error) { showToast(error); }
+
+  // The market phase can flip while the popover sits open (11:30 lunch,
+  // 15:00 close). Re-read the snapshot once a minute — local only, no
+  // extra network call — and update just the status line, so the watchlist
+  // is not rebuilt under the user's cursor.
+  setInterval(async () => {
+    if (!snapshot) return;
+    try { snapshot = await invoke('get_state'); renderMarketStatus(); }
+    catch { /* keep the last shown status; the next tick retries */ }
+  }, 60000);
 }
 
 initialize();
