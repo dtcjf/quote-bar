@@ -81,6 +81,10 @@ Dark mode contrast: secondary text brightened (muted white 50% → 68%), main te
 
 Dark mode contrast, continued: 0.2.3 brightened the text that uses theme variables, but the base text colour itself was still near-black, so headings and other inherited text (including the connect screen title) stayed black on the dark background. The dark theme now sets the base text colour to near-white, which fixes every inherited heading and label at once. The add button icon is dark on its light fill in dark mode, and the on-state switch track is more opaque so the white knob reads.
 
+### Fixed in 0.2.5
+
+Settings sheet bottom was clipped: the sheet content (~580px) is taller than the 555px sheet, so the last line (the permission note under the reset button) was cut off at the window edge. The sheet is now scrollable with a hidden scrollbar, like the watchlist, so the bottom is always reachable.
+
 ## Requirements
 
 - macOS 13 or later.
