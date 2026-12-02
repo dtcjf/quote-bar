@@ -65,6 +65,10 @@ QuoteBar 0.2.0 restyles the popover for macOS 27 Golden Gate, the restrained ref
 
 Automated builds: every push to `main` (except `releases/**`) and manual dispatch run the **Build macOS DMG** GitHub Actions workflow, which runs the full check suite, builds the unsigned `.app` and DMG, and uploads the DMG as an artifact kept for 7 days.
 
+### Fixed in 0.2.1
+
+macOS 27 tray clicks: left-clicking the menu-bar icon opens the popover again instead of the context menu (tray-icon 0.24's permanently attached menu swallowed the click on macOS 27; the menu is now attached only while it is being shown). Opening from the menu or on first run also anchors the popover under the tray icon instead of centring it on screen.
+
 ## Requirements
 
 - macOS 13 or later.

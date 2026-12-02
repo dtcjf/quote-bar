@@ -65,6 +65,10 @@ QuoteBar 0.2.0 按 macOS 27 Golden Gate（Liquid Glass 的克制版细化）重�
 
 自动构建：每次推送到 `main`（`releases/**` 除外）与手动触发都会运行 **Build macOS DMG** GitHub Actions 工作流，跑完整检查、构建未签名的 `.app` 与 DMG，并把 DMG 作为 artifact 上传、保留 7 天。
 
+### 0.2.1 修复
+
+macOS 27 托盘点击：左键点菜单栏图标恢复打开弹窗（tray-icon 0.24 常驻挂载的菜单在 macOS 27 上吞掉了左键点击；现在菜单只在展示时才挂载）。从菜单里点“打开”或首次运行时，弹窗也会锚定在托盘图标正下方，不再跑到屏幕中间。
+
 ## 系统要求
 
 - macOS 13 或更高版本。

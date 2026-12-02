@@ -21,6 +21,9 @@ fn toggle_window(app: &tauri::AppHandle, position: Option<tauri::PhysicalPositio
         let _ = window.hide();
         return;
     }
+    // No click position (menu "Open" item, first run): anchor under the tray
+    // icon instead of leaving the window centred on screen.
+    let position = position.or_else(native_tray::tray_anchor_position);
     if let Some(position) = position {
         let width = window.outer_size().map(|size| size.width as f64).unwrap_or(400.0);
         let x = (position.x - width / 2.0).max(8.0).round() as i32;
@@ -47,13 +50,22 @@ pub fn run() {
         })
         .on_tray_icon_event(|app, event| {
             if event.id().as_ref() != native_tray::TRAY_ID { return; }
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                position,
-                ..
-            } = event {
-                toggle_window(app, Some(position));
+            match event {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } => toggle_window(app, Some(position)),
+                // Right-click opens the menu on mouse-down, as before. The menu
+                // is not permanently attached (see native_tray::present_menu),
+                // so on macOS 27 this event reaches us again.
+                TrayIconEvent::Click {
+                    button: MouseButton::Right,
+                    button_state: MouseButtonState::Down,
+                    ..
+                } => native_tray::present_menu(app),
+                _ => {}
             }
         })
         .setup(|app| {
