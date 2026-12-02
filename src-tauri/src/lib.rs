@@ -16,10 +16,13 @@ use tauri::{
 };
 use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState, apply_vibrancy};
 
-/// Whether the main window was visible when the last left mouse-down landed
-/// on the tray icon. The mouse-up handler uses it to tell a real toggle
-/// apart from the click that just dismissed the window via focus loss.
-static TRAY_DOWN_VISIBLE: Mutex<bool> = Mutex::new(false);
+/// When the main window last lost focus and hid itself. A left-click on
+/// the tray icon takes focus away first, so this fires before the click's
+/// mouse-up reaches the tray handler, which uses it to tell a close apart
+/// from an open. (Snapshotting visibility on mouse-down does not work:
+/// tray events reach the handler asynchronously, after the focus-loss
+/// hide has already run — that is why 0.2.5 still reopened the window.)
+static LAST_BLUR_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
 /// When the tray menu last closed. A right-click arriving just after a close
 /// is the click that dismissed the menu, not a request to reopen it.
 static LAST_MENU_CLOSE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -67,25 +70,21 @@ pub fn run() {
             match event {
                 TrayIconEvent::Click {
                     button: MouseButton::Left,
-                    button_state: MouseButtonState::Down,
-                    ..
-                } => {
-                    if let Ok(mut slot) = TRAY_DOWN_VISIBLE.lock() {
-                        *slot = window_visible();
-                    }
-                }
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     position,
                     ..
                 } => {
-                    let was_visible = TRAY_DOWN_VISIBLE.lock().map(|slot| *slot).unwrap_or(false);
-                    // The mouse-down dismissed the window: clicking the menu
-                    // bar took focus away, so Focused(false) hid it before
-                    // the mouse-up arrived. Showing it again here would make
-                    // the icon unable to close the window — that is the close.
-                    if !(was_visible && !window_visible()) {
+                    // The window was hidden by losing focus when this click
+                    // landed on the menu bar — showing it again would make
+                    // the icon unable to close the window. The focus event
+                    // is queued before the tray click events, so its
+                    // timestamp is always recorded by the time this runs.
+                    let hidden_by_blur = !window_visible()
+                        && LAST_BLUR_HIDE
+                            .lock()
+                            .map(|slot| slot.map(|time| time.elapsed() < Duration::from_millis(500)).unwrap_or(false))
+                            .unwrap_or(false);
+                    if !hidden_by_blur {
                         toggle_window(app, Some(position));
                     }
                 }
@@ -149,7 +148,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            WindowEvent::Focused(false) => { let _ = window.hide(); }
+            WindowEvent::Focused(false) => {
+                if let Ok(mut slot) = LAST_BLUR_HIDE.lock() {
+                    *slot = Some(Instant::now());
+                }
+                let _ = window.hide();
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();

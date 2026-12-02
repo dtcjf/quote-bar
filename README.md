@@ -85,6 +85,10 @@ Dark mode contrast, continued: 0.2.3 brightened the text that uses theme variabl
 
 Settings sheet bottom was clipped: the sheet content (~580px) is taller than the 555px sheet, so the last line (the permission note under the reset button) was cut off at the window edge. The sheet is now scrollable with a hidden scrollbar, like the watchlist, so the bottom is always reachable. The menu-bar mode switch is now unmistakable: the selected card has a stronger border, a solid fill, an outer ring and a check badge in the corner — the old highlight (a near-invisible 2px ring) was too faint, especially in dark mode. Tray icon toggles properly now: left-clicking the icon while the window is open closes it (the focus-loss hide used to race the toggle and reopen it at once), and right-clicking while the menu is open dismisses it (the menu is presented manually now — the crate re-presented it on the second click).
 
+### Fixed in 0.2.6
+
+Left-clicking the tray icon while the window is open now actually closes it. 0.2.5 tried to snapshot visibility on mouse-down, but tray events reach the app asynchronously — by the time that handler ran, the focus-loss hide had already happened, so the snapshot read "hidden" and the mouse-up reopened the window. The fix records when the window hid by losing focus (that event is queued before the tray click events) and suppresses the reopen for 500 ms after such a hide.
+
 ## Requirements
 
 - macOS 13 or later.
