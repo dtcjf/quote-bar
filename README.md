@@ -77,6 +77,10 @@ Tauri upgraded from 2.11.5 to 2.13.0 (tray-icon 0.24.1 → 0.27.0). The 0.2.1 ap
 
 Dark mode contrast: secondary text brightened (muted white 50% → 68%), main text near-white, hairline dividers strengthened, and the red/green change colours brightened for dark backgrounds. Floating glass layers (search results, settings sheet) are more opaque in dark mode so bright desktop content no longer bleeds through. Also fixed two inverted controls in dark mode: the add button and the on-state switch track were white-on-white.
 
+### Fixed in 0.2.4
+
+Dark mode contrast, continued: 0.2.3 brightened the text that uses theme variables, but the base text colour itself was still near-black, so headings and other inherited text (including the connect screen title) stayed black on the dark background. The dark theme now sets the base text colour to near-white, which fixes every inherited heading and label at once. The add button icon is dark on its light fill in dark mode, and the on-state switch track is more opaque so the white knob reads.
+
 ## Requirements
 
 - macOS 13 or later.

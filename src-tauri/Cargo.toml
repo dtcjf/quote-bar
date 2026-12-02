@@ -1,6 +1,6 @@
 [package]
 name = "quote-bar"
-version = "0.2.3"
+version = "0.2.4"
 description = "QuoteBar, a macOS menu bar quote utility powered by Longbridge OpenAPI"
 authors = ["QuoteBar contributors"]
 license = "GPL-3.0-only"
