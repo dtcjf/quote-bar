@@ -100,16 +100,24 @@ function applyLanguage() {
 
 // Golden Gate glass density: 0 = clear, 100 = dense. Derives the fill
 // alphas that styles.css reads as --glass-alpha* CSS variables.
+// In dark mode the floating layers sit on a dark vibrancy backdrop, so they
+// need more body than in light mode: at the same slider position a dark
+// glass panel is more opaque, or bright desktop content bleeds through and
+// kills the text contrast on search results and the settings sheet.
+const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)');
 function applyGlassDensity(value) {
   const density = Math.min(100, Math.max(0, Number(value) || 0));
   const root = document.documentElement.style;
   const ratio = density / 100;
+  const dark = darkModeQuery.matches;
   root.setProperty('--glass-density', String(density));
-  root.setProperty('--glass-alpha', (0.12 + ratio * 0.5).toFixed(3));
-  root.setProperty('--glass-alpha-strong', (0.2 + ratio * 0.55).toFixed(3));
-  root.setProperty('--glass-alpha-soft', (0.06 + ratio * 0.3).toFixed(3));
-  root.setProperty('--glass-alpha-toast', (0.62 + ratio * 0.33).toFixed(3));
+  root.setProperty('--glass-alpha', (dark ? 0.3 + ratio * 0.45 : 0.12 + ratio * 0.5).toFixed(3));
+  root.setProperty('--glass-alpha-strong', (dark ? 0.5 + ratio * 0.4 : 0.2 + ratio * 0.55).toFixed(3));
+  root.setProperty('--glass-alpha-soft', (dark ? 0.14 + ratio * 0.32 : 0.06 + ratio * 0.3).toFixed(3));
+  root.setProperty('--glass-alpha-toast', (dark ? 0.72 + ratio * 0.26 : 0.62 + ratio * 0.33).toFixed(3));
 }
+// Re-derive the alphas when the system switches between light and dark.
+darkModeQuery.addEventListener('change', () => applyGlassDensity(elements.glassDensitySlider.value));
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);

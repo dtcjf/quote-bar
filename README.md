@@ -73,6 +73,10 @@ macOS 27 tray clicks: left-clicking the menu-bar icon opens the popover again in
 
 Tauri upgraded from 2.11.5 to 2.13.0 (tray-icon 0.24.1 → 0.27.0). The 0.2.1 app-level tray-menu workaround is removed: tray-icon 0.27 now contains the upstream fix itself, so the menu is built the conventional way again and right-click presents it without app code.
 
+### Fixed in 0.2.3
+
+Dark mode contrast: secondary text brightened (muted white 50% → 68%), main text near-white, hairline dividers strengthened, and the red/green change colours brightened for dark backgrounds. Floating glass layers (search results, settings sheet) are more opaque in dark mode so bright desktop content no longer bleeds through. Also fixed two inverted controls in dark mode: the add button and the on-state switch track were white-on-white.
+
 ## Requirements
 
 - macOS 13 or later.

@@ -126,9 +126,31 @@ footer { display: flex; align-items: center; padding: 0 17px; color: var(--muted
 .toast { position: absolute; z-index: 20; left: 50%; bottom: 48px; max-width: 85%; padding: 8px 14px; color: white; font-size: 10.5px; line-height: 1.4; border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; background: rgba(28, 28, 30, var(--glass-alpha-toast)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 10px 26px rgba(0, 0, 0, .22); backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4); transform: translateX(-50%); }
 
 @media (prefers-color-scheme: dark) {
-  :root { --ink: rgba(255,255,255,.92); --muted: rgba(255,255,255,.5); --line: rgba(255,255,255,.08); --accent: rgba(255,255,255,.82); --glass-panel-rgb: 58, 58, 62; }
-  .icon-button { color: var(--muted); }.icon-button:hover { color: white; }
-  #searchInput { color: white; }.search-spinner { border-color: rgba(255,255,255,.14); border-top-color: white; }.search-result:hover, .quote-row:hover { background: rgba(255,255,255,.05); }.result-kind, .kind-chip { color: rgba(255,255,255,.58); background: rgba(255,255,255,.09); }.mode-picker button, .setting-row select, .secondary-button { color: var(--muted); }.mode-picker button.active { color: var(--ink); border-color: rgba(255,255,255,.36); }.quote-row { border-color: rgba(255,255,255,.06); }.empty-state h3 { color: var(--ink); }
+  /* Dark-mode contrast (0.2.3): the window sits on the dark Menu vibrancy
+     material, so secondary text, hairlines and up/down colours all need to
+     be brighter than their light-mode counterparts. Black-based fills are
+     invisible on the dark backdrop and become white-based. */
+  :root { --ink: #f5f5f7; --muted: rgba(255, 255, 255, .68); --line: rgba(255, 255, 255, .14); --accent: rgba(255, 255, 255, .82); --up: #ff6f66; --down: #4ade80; --glass-panel-rgb: 58, 58, 62; }
+  .icon-button { color: var(--muted); }.icon-button:hover { color: white; border-color: rgba(255, 255, 255, .3); }
+  #searchInput { color: white; }
+  #searchInput:focus { border-color: rgba(255, 255, 255, .45); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42), 0 0 0 3px rgba(255, 255, 255, .28), 0 8px 22px rgba(0, 0, 0, .12); }
+  .search-spinner { border-color: rgba(255, 255, 255, .14); border-top-color: white; }.search-result:hover, .quote-row:hover { background: rgba(255, 255, 255, .07); }.result-kind, .kind-chip { color: rgba(255, 255, 255, .68); background: rgba(255, 255, 255, .12); }.mode-picker button, .setting-row select, .secondary-button { color: var(--muted); }.mode-picker button.active { color: var(--ink); border-color: rgba(255, 255, 255, .36); }.quote-row { border-color: rgba(255, 255, 255, .12); }.empty-state h3 { color: var(--ink); }
+  /* --accent is near-white in dark mode, so a white icon on it disappears:
+     the add button and the on-state switch track get their own fills. */
+  .add-button { background: rgba(255, 255, 255, .26); }
+  .switch input:checked + span { background: rgba(255, 255, 255, .32); }
+  .connect-visual { background: rgba(255, 255, 255, .06); }
+  .connect-visual::before { border-color: rgba(255, 255, 255, .12); }
+  .empty-icon { background: rgba(255, 255, 255, .08); }
+  .sheet-handle { background: rgba(255, 255, 255, .28); }
+  .setting-row, .settings-actions { border-top-color: rgba(255, 255, 255, .12); }
+  .mode-preview { background: rgba(255, 255, 255, .09); }
+  .switch span { background: rgba(255, 255, 255, .22); }
+  .live-dot { background: rgba(255, 255, 255, .32); }
+  .live-dot.connected { box-shadow: 0 0 0 3px rgba(74, 222, 128, .2); }
+  .live-dot.connecting { background: rgba(255, 255, 255, .55); }
+  .primary-button { border-color: rgba(255, 255, 255, .3); background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .05)), #3d3d3f; }
+  .remove-button:hover { background: rgba(255, 111, 102, .14); }
 }
 
 /* Accessibility: when the system asks for less transparency, all glass
