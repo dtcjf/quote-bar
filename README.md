@@ -83,7 +83,7 @@ Dark mode contrast, continued: 0.2.3 brightened the text that uses theme variabl
 
 ### Fixed in 0.2.5
 
-Settings sheet bottom was clipped: the sheet content (~580px) is taller than the 555px sheet, so the last line (the permission note under the reset button) was cut off at the window edge. The sheet is now scrollable with a hidden scrollbar, like the watchlist, so the bottom is always reachable.
+Settings sheet bottom was clipped: the sheet content (~580px) is taller than the 555px sheet, so the last line (the permission note under the reset button) was cut off at the window edge. The sheet is now scrollable with a hidden scrollbar, like the watchlist, so the bottom is always reachable. The menu-bar mode switch is now unmistakable: the selected card has a stronger border, a solid fill, an outer ring and a check badge in the corner — the old highlight (a near-invisible 2px ring) was too faint, especially in dark mode.
 
 ## Requirements
 
