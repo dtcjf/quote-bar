@@ -150,6 +150,7 @@ footer { display: flex; align-items: center; padding: 0 17px; color: var(--muted
   .switch input:checked + span { background: rgba(255, 255, 255, .45); }
   .connect-visual { background: rgba(255, 255, 255, .06); }
   .connect-visual::before { border-color: rgba(255, 255, 255, .12); }
+  .connect-visual::after { box-shadow: 25px -20px 0 -1px rgba(255, 255, 255, .18); }
   .empty-icon { background: rgba(255, 255, 255, .08); }
   .sheet-handle { background: rgba(255, 255, 255, .28); }
   .setting-row, .settings-actions { border-top-color: rgba(255, 255, 255, .12); }
