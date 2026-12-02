@@ -57,14 +57,9 @@ pub fn run() {
                     position,
                     ..
                 } => toggle_window(app, Some(position)),
-                // Right-click opens the menu on mouse-down, as before. The menu
-                // is not permanently attached (see native_tray::present_menu),
-                // so on macOS 27 this event reaches us again.
-                TrayIconEvent::Click {
-                    button: MouseButton::Right,
-                    button_state: MouseButtonState::Down,
-                    ..
-                } => native_tray::present_menu(app),
+                // Right-click needs no handler: tray-icon 0.27 presents the
+                // menu itself (it attaches it only while showing). Adding our
+                // own presentation here would show the menu twice.
                 _ => {}
             }
         })

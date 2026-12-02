@@ -69,6 +69,10 @@ Automated builds: every push to `main` (except `releases/**`) and manual dispatc
 
 macOS 27 tray clicks: left-clicking the menu-bar icon opens the popover again instead of the context menu (tray-icon 0.24's permanently attached menu swallowed the click on macOS 27; the menu is now attached only while it is being shown). Opening from the menu or on first run also anchors the popover under the tray icon instead of centring it on screen.
 
+### Upgraded in 0.2.2
+
+Tauri upgraded from 2.11.5 to 2.13.0 (tray-icon 0.24.1 → 0.27.0). The 0.2.1 app-level tray-menu workaround is removed: tray-icon 0.27 now contains the upstream fix itself, so the menu is built the conventional way again and right-click presents it without app code.
+
 ## Requirements
 
 - macOS 13 or later.

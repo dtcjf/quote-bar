@@ -19,7 +19,6 @@ mod macos {
 
     struct NativeTray {
         tray: TrayIcon,
-        menu: Menu,
         open_item: MenuItem,
         refresh_item: MenuItem,
         quit_item: MenuItem,
@@ -113,22 +112,24 @@ mod macos {
         let quit_item = MenuItem::with_id("quit", quit, true, None);
         let menu = Menu::with_items(&[&open_item, &refresh_item, &quit_item])
             .map_err(|error| format!("创建菜单栏菜单失败：{error}"))?;
-        // Deliberately no `.with_menu(...)` here: on macOS 27 a permanently
-        // attached NSMenu stops AppKit forwarding left-clicks to tray-icon's
-        // overlay view, so the click event never reaches the app and AppKit pops
-        // the menu instead (tauri-apps/tray-icon#355). The menu is kept in the
-        // struct and attached only while it is being shown (see present_menu).
+        // tray-icon 0.27 attaches the menu only while it is being shown
+        // (upstream fix for tauri-apps/tray-icon#355, released in 0.25.1),
+        // so building with a menu is safe on macOS 27 again: left-clicks
+        // reach the app and right-click presents the menu by itself. The
+        // 0.2.1 app-level workaround (no menu at build, manual
+        // set_menu/show_menu/set_menu on right-click) is no longer needed
+        // and is removed — keeping it would present the menu twice.
         let tray = TrayIconBuilder::new()
             .with_id(TRAY_ID)
             .with_title("")
             .with_tooltip(tooltip)
+            .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()
             .map_err(|error| format!("创建菜单栏图标失败：{error}"))?;
         if ticker_mode { render_quote(&tray, connecting); } else { render_icon(&tray, &language); }
         TRAY.with(|slot| *slot.borrow_mut() = Some(NativeTray {
             tray,
-            menu,
             open_item,
             refresh_item,
             quit_item,
@@ -136,41 +137,6 @@ mod macos {
             ticker_mode,
         }));
         Ok(())
-    }
-
-    /// Show the tray context menu (right-click path). Mirrors upstream's fix
-    /// (tray-icon 0.25.1, PR #365) at the app level: attach the menu only for
-    /// the duration of the popup. `show_menu` blocks until the menu is dismissed
-    /// (AppKit tracking loop), so detaching right after is correct. Must run on
-    /// the main thread; `run_on_main_thread` executes inline when already there,
-    /// and tray listeners run on the event-loop thread, so this cannot deadlock.
-    pub fn present_menu(app: &AppHandle) {
-        let _ = app.run_on_main_thread(|| {
-            // Clone the handles out of the thread-local first: `show_menu`
-            // blocks until the menu is dismissed, and quote ticks arriving in
-            // the meantime must still be able to borrow the slot mutably
-            // (show_quote/show_icon) — holding the borrow across the modal
-            // loop would panic the app on the RefCell.
-            let handles = TRAY.with(|slot| {
-                slot.borrow()
-                    .as_ref()
-                    .map(|state| (state.tray.clone(), state.menu.clone()))
-            });
-            let Some((tray, menu)) = handles else { return; };
-            tray.set_menu(Some(Box::new(menu)));
-            tray.show_menu();
-            tray.set_menu(None);
-            // tray-icon highlights the status item on any mouse-down and only
-            // clears it on left mouseUp; clear it here so the icon does not
-            // stay highlighted after the menu is dismissed.
-            if let Some(mtm) = MainThreadMarker::new() {
-                if let Some(status_item) = tray.ns_status_item() {
-                    if let Some(button) = status_item.button(mtm) {
-                        button.highlight(false);
-                    }
-                }
-            }
-        });
     }
 
     /// Screen position (physical pixels, top-left origin) of the centre of the
@@ -245,9 +211,6 @@ pub fn install(_ticker_mode: bool, _language: &str) -> Result<(), String> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn set_language(_app: &tauri::AppHandle, _language: String) {}
-
-#[cfg(not(target_os = "macos"))]
-pub fn present_menu(_app: &tauri::AppHandle) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn tray_anchor_position() -> Option<tauri::PhysicalPosition<f64>> {
