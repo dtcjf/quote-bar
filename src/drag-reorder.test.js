@@ -41,7 +41,12 @@ function setupDom() {
   globalThis.Element = window.Element;
   globalThis.HTMLElement = window.HTMLElement;
   globalThis.Node = window.Node;
-  globalThis.CSS = window.CSS;
+  globalThis.CSS = window.CSS ?? {
+    // jsdom 26 has no window.CSS; the app only needs escape() for
+    // attribute selectors, and test symbols need no escaping beyond
+    // backslash and quote.
+    escape: (value) => String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"'),
+  };
   globalThis.CustomEvent = window.CustomEvent;
   globalThis.Event = window.Event;
   globalThis.KeyboardEvent = window.KeyboardEvent;
