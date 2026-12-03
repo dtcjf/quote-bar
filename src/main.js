@@ -202,7 +202,7 @@ function renderConnection() {
 
 function renderWatchlist() {
   // A live push re-render mid-drag would destroy the dragged element, so
-  // the list is left untouched until the drop lands.
+  // the list is left untouched until the drag ends.
   if (draggingSymbol) return;
   const items = snapshot?.watchlist || [];
   const quotes = snapshot?.quotes || {};
@@ -223,7 +223,7 @@ function renderWatchlist() {
     </div>`;
     const handle = editMode ? `<span class="drag-handle" tabindex="0" role="button" title="${t('dragHandle')}" aria-label="${t('dragHandle')}"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>` : '';
     const remove = editMode ? `<button class="remove-button" data-remove="${escapeHtml(item.symbol)}" title="${t('removeWatch')}" aria-label="${t('removeWatch')}"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>` : '';
-    return `<article class="quote-row${expanded ? ' expanded' : ''}${editMode ? ' editing' : ''}" data-symbol="${escapeHtml(item.symbol)}" ${editMode ? 'draggable="true"' : ''} tabindex="0" role="button" aria-expanded="${expanded}" title="${editMode ? '' : t('toggleDetails')}">
+    return `<article class="quote-row${expanded ? ' expanded' : ''}${editMode ? ' editing' : ''}" data-symbol="${escapeHtml(item.symbol)}" tabindex="0" role="button" aria-expanded="${expanded}" title="${editMode ? '' : t('toggleDetails')}">
       <div class="quote-main">
         ${handle}
         <div class="quote-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.symbol)} <em class="kind-chip">${kindLabel(item.kind, currentLanguage())}</em></span></div>
@@ -402,67 +402,114 @@ elements.editButton.addEventListener('click', () => {
   renderWatchlist();
 });
 
-// HTML5 drag reorder (edit mode only). The drop position is decided by
-// which half of the hovered row the pointer is over; a line marks it.
-function dropTarget(event) {
-  const row = event.target.closest('.quote-row');
-  if (!row || row.dataset.symbol === draggingSymbol) return null;
-  const rect = row.getBoundingClientRect();
-  return { symbol: row.dataset.symbol, before: event.clientY < rect.top + rect.height / 2 };
+// Pointer-based drag reorder (edit mode only). HTML5 drag-and-drop does
+// not reliably start a drag in the macOS WKWebView, so the drag is driven
+// by pointer events instead: pointerdown on a row (handle or body, never
+// the delete button) starts it, pointermove follows the pointer and marks
+// the insertion point, pointerup commits, pointercancel aborts. The drop
+// position is decided by which half of the hovered row the pointer is
+// over; a line marks it.
+let dragRow = null;
+let dragStartY = 0;
+let dragMoved = false;
+let dragTarget = null;
+
+function pointerDropTarget(clientY) {
+  const rows = [...elements.watchlist.querySelectorAll('.quote-row')];
+  let last = null;
+  for (const row of rows) {
+    if (row.dataset.symbol === draggingSymbol) continue;
+    last = row;
+    const rect = row.getBoundingClientRect();
+    if (clientY < rect.top + rect.height / 2) return { symbol: row.dataset.symbol, before: true };
+  }
+  return last ? { symbol: last.dataset.symbol, before: false } : null;
 }
 
-elements.watchlist.addEventListener('dragstart', (event) => {
-  const row = event.target.closest('.quote-row');
-  if (!row || !editMode) { event.preventDefault(); return; }
-  draggingSymbol = row.dataset.symbol;
-  row.classList.add('dragging');
-  event.dataTransfer.effectAllowed = 'move';
-  event.dataTransfer.setData('text/plain', draggingSymbol);
-});
-
-elements.watchlist.addEventListener('dragover', (event) => {
-  if (!draggingSymbol) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = 'move';
+function markDropTarget(target) {
   document.querySelectorAll('.quote-row.drop-before, .quote-row.drop-after')
     .forEach((row) => row.classList.remove('drop-before', 'drop-after'));
-  const target = dropTarget(event);
-  if (target) {
-    elements.watchlist.querySelector(`[data-symbol="${CSS.escape(target.symbol)}"]`)
-      ?.classList.add(target.before ? 'drop-before' : 'drop-after');
-  }
-});
+  if (!target) return;
+  elements.watchlist.querySelector(`[data-symbol="${CSS.escape(target.symbol)}"]`)
+    ?.classList.add(target.before ? 'drop-before' : 'drop-after');
+}
 
-elements.watchlist.addEventListener('dragleave', (event) => {
-  if (!draggingSymbol) return;
-  event.target.closest('.quote-row')?.classList.remove('drop-before', 'drop-after');
-});
-
-elements.watchlist.addEventListener('drop', async (event) => {
-  if (!draggingSymbol) return;
-  event.preventDefault();
-  const target = dropTarget(event);
-  const symbols = (snapshot?.watchlist || []).map((item) => item.symbol);
-  const from = symbols.indexOf(draggingSymbol);
-  if (from >= 0 && target) {
-    symbols.splice(from, 1);
-    let to = symbols.indexOf(target.symbol);
-    if (!target.before) to += 1;
-    symbols.splice(to, 0, draggingSymbol);
-  }
-  document.querySelectorAll('.quote-row.drop-before, .quote-row.drop-after')
-    .forEach((row) => row.classList.remove('drop-before', 'drop-after'));
-  draggingSymbol = null;
-  if (from < 0 || !target) { renderWatchlist(); return; }
-  try { snapshot = await invoke('set_watchlist_order', { symbols }); render(); }
-  catch (error) { showToast(error); renderWatchlist(); }
-});
-
-elements.watchlist.addEventListener('dragend', () => {
-  if (!draggingSymbol) return;
+function clearPointerDrag() {
+  dragRow?.style.removeProperty('transform');
+  dragRow = null;
+  dragTarget = null;
+  dragStartY = 0;
+  dragMoved = false;
   draggingSymbol = null;
   document.querySelectorAll('.quote-row.drop-before, .quote-row.drop-after, .quote-row.dragging')
     .forEach((row) => row.classList.remove('drop-before', 'drop-after', 'dragging'));
+}
+
+async function commitPointerDrag(clientY) {
+  const symbol = draggingSymbol;
+  const target = pointerDropTarget(clientY);
+  const symbols = (snapshot?.watchlist || []).map((item) => item.symbol);
+  const from = symbols.indexOf(symbol);
+  let next = null;
+  if (from >= 0 && target) {
+    next = [...symbols];
+    next.splice(from, 1);
+    let to = next.indexOf(target.symbol);
+    if (!target.before) to += 1;
+    next.splice(to, 0, symbol);
+    if (next.join() === symbols.join()) next = null;
+  }
+  clearPointerDrag();
+  if (!next) { renderWatchlist(); return; }
+  try { snapshot = await invoke('set_watchlist_order', { symbols: next }); render(); }
+  catch (error) { showToast(error); renderWatchlist(); }
+}
+
+elements.watchlist.addEventListener('pointerdown', (event) => {
+  if (!editMode || event.button !== 0 || event.isPrimary === false) return;
+  if (event.target.closest('[data-remove]')) return;
+  const row = event.target.closest('.quote-row');
+  if (!row) return;
+  draggingSymbol = row.dataset.symbol;
+  dragRow = row;
+  dragStartY = event.clientY;
+  dragMoved = false;
+  dragTarget = null;
+  row.classList.add('dragging');
+  if (typeof row.setPointerCapture === 'function') {
+    try { row.setPointerCapture(event.pointerId); } catch { /* older webview: moves still arrive while the pointer stays over the list */ }
+  }
+});
+
+// Move/up/cancel listen on the window so the drag survives the pointer
+// leaving the list; with pointer capture the events retarget to the row
+// and still bubble here.
+window.addEventListener('pointermove', (event) => {
+  if (!draggingSymbol || !dragRow) return;
+  const deltaY = event.clientY - dragStartY;
+  if (deltaY !== 0) dragMoved = true;
+  dragRow.style.transform = `translateY(${deltaY}px)`;
+  dragTarget = pointerDropTarget(event.clientY);
+  markDropTarget(dragTarget);
+});
+
+window.addEventListener('pointerup', async (event) => {
+  if (!draggingSymbol) return;
+  if (!dragMoved) { clearPointerDrag(); renderWatchlist(); return; }
+  await commitPointerDrag(event.clientY);
+});
+
+window.addEventListener('pointercancel', () => {
+  if (!draggingSymbol) return;
+  clearPointerDrag();
+  renderWatchlist();
+});
+
+// If the popover loses focus mid-drag (the window hides on blur), abort
+// instead of leaving a half-dragged row behind.
+window.addEventListener('blur', () => {
+  if (!draggingSymbol) return;
+  clearPointerDrag();
   renderWatchlist();
 });
 
@@ -510,11 +557,14 @@ async function initialize() {
   // 15:00 close). Re-read the snapshot once a minute — local only, no
   // extra network call — and update just the status line, so the watchlist
   // is not rebuilt under the user's cursor.
-  setInterval(async () => {
+  const statusTimer = setInterval(async () => {
     if (!snapshot) return;
     try { snapshot = await invoke('get_state'); renderMarketStatus(); }
     catch { /* keep the last shown status; the next tick retries */ }
   }, 60000);
+  // Lets `npm test` (Node) exit: in the real webview setInterval returns a
+  // number and unref is a no-op there.
+  statusTimer.unref?.();
 }
 
 initialize();

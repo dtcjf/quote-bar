@@ -3412,7 +3412,7 @@ dependencies = [
 
 [[package]]
 name = "quote-bar"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "longbridge",
  "objc2",

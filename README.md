@@ -101,6 +101,10 @@ Batch 1 of the watchlist upgrades: clicking a watchlist row expands a detail are
 
 Watchlist rows no longer reserve space for action buttons: in normal mode a row is just name and price, with the price flush to the right edge. A new Edit button in the header switches the list into edit mode, where each row shows a drag handle on the left and a red delete button on the right; drag rows to reorder (a line marks the drop position, the order is saved, and the handle also works with ArrowUp/ArrowDown on the keyboard), then tap Done to leave edit mode. The row detail view now shows volume and turnover in human-readable units (e.g. 3.2亿股, 1.23亿元), with the same 万 / 千万 / 亿 / 千亿 steps for both, and "--" when a value is missing. The old hover ↑ ↓ buttons are gone.
 
+### Fixed in 0.2.10
+
+Drag reorder in edit mode did nothing on macOS: HTML5 drag-and-drop never starts a drag in the app's WKWebView, so the drag is now driven by pointer events instead — press a row (handle or body, not the delete button) and drag it; the row follows the pointer, a line marks the drop position, and releasing saves the new order. Cancelling (e.g. the popover losing focus mid-drag) restores the original order. Everything else is unchanged.
+
 ## Requirements
 
 - macOS 13 or later.
