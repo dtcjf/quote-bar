@@ -94,6 +94,9 @@ main { min-height: 0; overflow: hidden; }
 /* One-line sort control next to the count. */
 .sort-button { padding: 3px 8px; color: var(--muted); font-size: 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; cursor: pointer; transition: .15s; }
 .sort-button:hover { color: var(--ink); border-color: rgba(0, 0, 0, .25); }
+/* The edit button reads 完成 in edit mode: a filled state so the mode is
+   unmistakable at a glance. */
+.sort-button.active { color: var(--ink); border-color: rgba(0, 0, 0, .35); background: rgba(0, 0, 0, .05); }
 /* Market status line: one muted line under the heading, e.g. 交易中 · 15:00 收盘. */
 .market-status { margin: 0 3px 8px; color: var(--muted); font-size: 10.5px; }
 .market-status:empty { display: none; }
@@ -101,11 +104,26 @@ main { min-height: 0; overflow: hidden; }
 .watchlist::-webkit-scrollbar { display: none; }
 /* Flat watchlist: hairline dividers plus a flat hover fill only — no glass
    and no rounded corners on rows. A row is a toggle: clicking it (or
-   Enter/Space on the focused row) expands the detail area below it. */
+   Enter/Space on the focused row) expands the detail area below it.
+   Normal mode reserves no space for actions: the grid is just name + price,
+   so the price sits flush to the row's right edge. Edit mode adds a drag
+   handle on the left and a delete button on the right. */
 .quote-row { padding: 9px 7px 9px 11px; border-bottom: 1px solid rgba(0, 0, 0, .07); transition: background .15s; cursor: pointer; }
 .quote-row:hover { background: rgba(0, 0, 0, .035); }
 .quote-row:focus-visible { outline: 2px solid rgba(0, 0, 0, .35); outline-offset: -2px; }
-.quote-main { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px 26px; align-items: center; gap: 9px; min-height: 45px; }
+.quote-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 45px; }
+/* Edit mode: handle + name + price + delete; a row tap does nothing here. */
+.quote-row.editing { cursor: default; }
+.quote-row.editing .quote-main { grid-template-columns: 20px minmax(0, 1fr) auto 26px; gap: 8px; }
+/* Six-dot grip handle, keyboard-focusable (ArrowUp/ArrowDown reorder). */
+.drag-handle { display: grid; place-items: center; width: 20px; height: 28px; color: var(--muted); cursor: grab; touch-action: none; }
+.drag-handle:active { cursor: grabbing; }
+.drag-handle:focus-visible { outline: 2px solid rgba(0, 0, 0, .35); outline-offset: -2px; border-radius: 6px; }
+.drag-handle svg { width: 12px; height: 12px; fill: currentColor; stroke: none; }
+/* Drag feedback: the dragged row fades, a line marks the drop position. */
+.quote-row.dragging { opacity: .45; }
+.quote-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.quote-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 /* Expanded row detail: five fields in a 3+2 grid, labels muted, values
    tabular monospace like the price column. */
 .quote-detail { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px 10px; margin-top: 8px; padding: 9px 2px 2px; border-top: 1px solid var(--line); }
@@ -117,13 +135,9 @@ main { min-height: 0; overflow: hidden; }
 .quote-price { min-width: 95px; text-align: right; }.quote-price strong { display: block; font: 400 14px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }.quote-price span { display: block; margin-top: 4px; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .up { color: var(--up); }.down { color: var(--down); }.flat { color: var(--muted); }
 .remove-button { width: 25px; height: 25px; padding: 0; opacity: 0; color: var(--muted); border: 0; border-radius: 7px; background: transparent; cursor: pointer; transition: .15s; }.quote-row:hover .remove-button, .quote-row:focus-within .remove-button { opacity: 1; }.remove-button:hover { color: var(--up); background: rgba(214, 61, 53, .09); }.remove-button svg { width: 13px; height: 13px; }
-/* Per-row reorder buttons: same hover/focus reveal as the remove button,
-   so the row stays clean until the user points at it. */
-.move-buttons { display: flex; gap: 2px; }
-.move-button { width: 21px; height: 25px; padding: 0; opacity: 0; color: var(--muted); border: 0; border-radius: 7px; background: transparent; cursor: pointer; transition: .15s; }
-.quote-row:hover .move-button, .quote-row:focus-within .move-button { opacity: 1; }
-.move-button:hover { color: var(--ink); background: rgba(0, 0, 0, .06); }
-.move-button svg { width: 12px; height: 12px; }
+/* In edit mode the delete button is always visible: it is the point of the
+   mode, not a hover secret. (Normal mode has no delete button at all.) */
+.quote-row.editing .remove-button { opacity: 1; }
 .empty-state { padding: 54px 0; color: var(--muted); text-align: center; }.empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 auto 12px; color: var(--ink); border-radius: 14px; background: rgba(0, 0, 0, .06); }.empty-icon svg { width: 20px; height: 20px; }.empty-state h3 { margin: 0 0 5px; color: var(--ink); font-size: 13px; }.empty-state p { margin: 0; font-size: 10.5px; }
 
 footer { display: flex; align-items: center; padding: 0 17px; color: var(--muted); font-size: 9.5px; border-top: 1px solid var(--line); user-select: none; }
@@ -185,8 +199,8 @@ footer { display: flex; align-items: center; padding: 0 17px; color: var(--muted
   .primary-button { border-color: rgba(255, 255, 255, .3); background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .05)), #3d3d3f; }
   .remove-button:hover { background: rgba(255, 111, 102, .14); }
   .sort-button:hover { border-color: rgba(255, 255, 255, .4); }
-  .move-button:hover { background: rgba(255, 255, 255, .08); }
-  .quote-row:focus-visible { outline-color: rgba(255, 255, 255, .5); }
+  .sort-button.active { border-color: rgba(255, 255, 255, .55); background: rgba(255, 255, 255, .09); }
+  .quote-row:focus-visible, .drag-handle:focus-visible { outline-color: rgba(255, 255, 255, .5); }
 }
 
 /* Accessibility: when the system asks for less transparency, all glass

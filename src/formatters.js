@@ -28,8 +28,31 @@ export function formatTime(unixSeconds, language = 'zh') {
 }
 
 export function formatVolume(value) {
+  return formatLargeNumber(value, ['万股', '千万股', '亿股', '千亿股']);
+}
+
+// Turnover in yuan, same steps as volume but with money units — the user
+// asked for 万 / 千万 / 亿 / 千亿 literally, so 千万 is kept as its own
+// step instead of collapsing into 亿.
+export function formatMoney(value) {
+  return formatLargeNumber(value, ['万元', '千万元', '亿元', '千亿元']);
+}
+
+// Human-readable large numbers (0.2.9): everyday Chinese stock talk says
+// "3.2亿" rather than "320,000,000". Below 10,000 keep the plain
+// thousands-separated number; above that use 万 / 千万 / 亿 / 千亿 with
+// at most 2 decimals and no trailing zeros (3.20亿 -> 3.2亿).
+function formatLargeNumber(value, units) {
   if (!Number.isFinite(value)) return '—';
-  return Math.round(value).toLocaleString('zh-CN');
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  if (abs < 1e4) return `${sign}${Math.round(abs).toLocaleString('zh-CN')}`;
+  const [divisor, unit] = abs < 1e7 ? [1e4, units[0]]
+    : abs < 1e8 ? [1e7, units[1]]
+    : abs < 1e11 ? [1e8, units[2]]
+    : [1e11, units[3]];
+  const scaled = (abs / divisor).toFixed(2).replace(/\.?0+$/, '');
+  return `${sign}${scaled}${unit}`;
 }
 
 // Market session times are China Standard Time. Format them in

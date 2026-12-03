@@ -97,6 +97,10 @@ Dark-mode polish: the connect screen illustration's decorative shadow was still 
 
 Batch 1 of the watchlist upgrades: clicking a watchlist row expands a detail area (open, high, low, volume, turnover; "--" when a value is missing), only one row expands at a time, and the remove button still works. Each row has hover ↑ ↓ buttons to reorder the watchlist; the order is stored and survives restart, and a new "By change" control sorts the stored list once by change percent, highest first. A status line at the top of the popover shows the market phase — trading, opening auction, pre-open, lunch break, closed, or weekend — with the next transition time (e.g. "Trading · closes 15:00"); it refreshes at least once a minute from local state with no extra network calls. Note: there is no holiday calendar, so on a market holiday the line may say "Trading" while quotes stay stale.
 
+### Added in 0.2.9
+
+Watchlist rows no longer reserve space for action buttons: in normal mode a row is just name and price, with the price flush to the right edge. A new Edit button in the header switches the list into edit mode, where each row shows a drag handle on the left and a red delete button on the right; drag rows to reorder (a line marks the drop position, the order is saved, and the handle also works with ArrowUp/ArrowDown on the keyboard), then tap Done to leave edit mode. The row detail view now shows volume and turnover in human-readable units (e.g. 3.2亿股, 1.23亿元), with the same 万 / 千万 / 亿 / 千亿 steps for both, and "--" when a value is missing. The old hover ↑ ↓ buttons are gone.
+
 ## Requirements
 
 - macOS 13 or later.

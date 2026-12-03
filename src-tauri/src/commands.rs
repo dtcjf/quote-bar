@@ -34,8 +34,8 @@ pub async fn remove_watch_item(symbol: String, state: State<'_, Arc<AppState>>) 
 }
 
 #[tauri::command]
-pub async fn move_watch_item(symbol: String, direction: String, state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, String> {
-    state.move_watch_item(symbol, direction).await?;
+pub async fn set_watchlist_order(symbols: Vec<String>, state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, String> {
+    state.set_watchlist_order(symbols).await?;
     Ok(state.snapshot().await)
 }
 

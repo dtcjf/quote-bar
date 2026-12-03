@@ -294,26 +294,27 @@ impl AppState {
         Ok(())
     }
 
-    /// Move one watchlist row up or down. The Vec order is the stored
-    /// order, so a move survives restart. Moving past either end, or a
-    /// symbol that is not in the list, is a silent no-op.
-    pub async fn move_watch_item(&self, symbol: String, direction: String) -> Result<(), String> {
-        if direction != "up" && direction != "down" {
-            return Err("方向只能是 up 或 down".into());
-        }
+    /// Replace the stored watchlist order with the given symbol order
+    /// (drag-and-drop in edit mode). Unknown symbols are ignored, and any
+    /// current item missing from the list keeps its relative order at the
+    /// end, so a stale or partial list can never lose an item.
+    pub async fn set_watchlist_order(&self, symbols: Vec<String>) -> Result<(), String> {
         let mut settings = self.settings.write().await;
-        let Some(index) = settings.watchlist.iter().position(|item| item.symbol == symbol) else {
-            return Ok(());
-        };
-        let target = if direction == "up" {
-            index.checked_sub(1)
-        } else {
-            index.checked_add(1)
-        };
-        let Some(target) = target.filter(|target| *target < settings.watchlist.len()) else {
-            return Ok(());
-        };
-        settings.watchlist.swap(index, target);
+        let mut ordered: Vec<WatchItem> = Vec::with_capacity(settings.watchlist.len());
+        for symbol in &symbols {
+            if ordered.iter().any(|item: &WatchItem| &item.symbol == symbol) {
+                continue;
+            }
+            if let Some(item) = settings.watchlist.iter().find(|item| &item.symbol == symbol) {
+                ordered.push(item.clone());
+            }
+        }
+        for item in settings.watchlist.iter() {
+            if !ordered.iter().any(|existing| existing.symbol == item.symbol) {
+                ordered.push(item.clone());
+            }
+        }
+        settings.watchlist = ordered;
         drop(settings);
         self.persist_settings().await?;
         self.emit_snapshot().await;

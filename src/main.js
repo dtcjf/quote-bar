@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
-import { formatMarketTime, formatPercent, formatPrice, formatTime, formatVolume, kindLabel, tone } from './formatters.js';
+import { formatMarketTime, formatMoney, formatPercent, formatPrice, formatTime, formatVolume, kindLabel, tone } from './formatters.js';
 
 const $ = (selector) => document.querySelector(selector);
 const elements = {
@@ -9,7 +9,7 @@ const elements = {
   connectButton: $('#connectButton'), connectHint: $('#connectHint'), searchInput: $('#searchInput'),
   searchSpinner: $('#searchSpinner'), searchResults: $('#searchResults'), watchlist: $('#watchlist'),
   watchCount: $('#watchCount'), emptyState: $('#emptyState'), liveDot: $('#liveDot'),
-  marketStatusLine: $('#marketStatusLine'), sortByChangeButton: $('#sortByChange'),
+  marketStatusLine: $('#marketStatusLine'), sortByChangeButton: $('#sortByChange'), editButton: $('#editButton'),
   footerText: $('#footerText'), settingsSheet: $('#settingsSheet'), settingsBackdrop: $('#settingsBackdrop'),
   refreshSelect: $('#refreshSelect'), rotateSelect: $('#rotateSelect'), autostartToggle: $('#autostartToggle'),
   languageSelect: $('#languageSelect'), glassDensitySlider: $('#glassDensitySlider'), modePicker: $('#modePicker'), toast: $('#toast'),
@@ -37,7 +37,7 @@ const I18N = {
     liveReady: '实时推送 · 搜索已就绪', liveCatalog: '实时推送 · 正在加载证券清单', liveUpdated: '实时推送 · 更新于',
     connectHint: '点击后将在系统浏览器打开安全授权页', authorizeHint: '授权完成后此窗口会自动恢复',
     noSearchResults: '没有找到符合条件的 A 股、ETF 或指数', addWatch: '添加自选', removeWatch: '移除自选', refreshed: '行情已刷新',
-    sortByChangeAction: '按涨跌幅排序', moveUp: '上移', moveDown: '下移', toggleDetails: '点击查看详情',
+    sortByChangeAction: '按涨跌幅排序', editAction: '编辑', doneAction: '完成', dragHandle: '拖动排序', toggleDetails: '点击查看详情',
     detailOpen: '今开', detailHigh: '最高', detailLow: '最低', detailVolume: '成交量', detailTurnover: '成交额',
     itemCount: (count) => `${count} 个`, seconds: (value) => `${value} 秒`, languageName: '中文',
   },
@@ -62,7 +62,7 @@ const I18N = {
     liveReady: 'Live · Search ready', liveCatalog: 'Live · Loading symbol catalog', liveUpdated: 'Live · Updated',
     connectHint: 'A secure authorization page will open in your browser', authorizeHint: 'This window will resume after authorization',
     noSearchResults: 'No matching A shares, ETFs, or indices', addWatch: 'Add to watchlist', removeWatch: 'Remove from watchlist', refreshed: 'Quotes refreshed',
-    sortByChangeAction: 'Sort by change %', moveUp: 'Move up', moveDown: 'Move down', toggleDetails: 'Click for details',
+    sortByChangeAction: 'Sort by change %', editAction: 'Edit', doneAction: 'Done', dragHandle: 'Drag to reorder', toggleDetails: 'Click for details',
     detailOpen: 'Open', detailHigh: 'High', detailLow: 'Low', detailVolume: 'Volume', detailTurnover: 'Turnover',
     itemCount: (count) => `${count}`, seconds: (value) => `${value} sec`, languageName: 'English',
   },
@@ -75,6 +75,13 @@ let toastTimer = null;
 // The one watchlist row with its detail area open (null = none). Kept
 // outside renderWatchlist so a live push re-render does not collapse it.
 let expandedSymbol = null;
+// Edit mode (0.2.9): the header 编辑 button switches the list into a mode
+// where rows show a drag handle and a delete button. Kept outside
+// renderWatchlist like expandedSymbol so live pushes do not exit it.
+let editMode = false;
+// Symbol currently being dragged (null = no drag). While set, renderWatchlist
+// skips rebuilding the list so the dragged element is not destroyed mid-drag.
+let draggingSymbol = null;
 
 // Market status line: phase comes from the backend (Rust market_status),
 // the timestamp is formatted in China Standard Time.
@@ -194,6 +201,9 @@ function renderConnection() {
 }
 
 function renderWatchlist() {
+  // A live push re-render mid-drag would destroy the dragged element, so
+  // the list is left untouched until the drop lands.
+  if (draggingSymbol) return;
   const items = snapshot?.watchlist || [];
   const quotes = snapshot?.quotes || {};
   elements.watchCount.textContent = t('itemCount')(items.length);
@@ -201,29 +211,40 @@ function renderWatchlist() {
   elements.watchlist.innerHTML = items.map((item) => {
     const quote = quotes[item.symbol] || {};
     const changeTone = tone(quote.changePercent);
-    const expanded = expandedSymbol === item.symbol;
+    // Details never open in edit mode: tapping a row there is for
+    // dragging, not for expanding.
+    const expanded = !editMode && expandedSymbol === item.symbol;
     const detail = `<div class="quote-detail" ${expanded ? '' : 'hidden'}>
       <span><i>${t('detailOpen')}</i><b>${formatPrice(quote.open, item.kind)}</b></span>
       <span><i>${t('detailHigh')}</i><b>${formatPrice(quote.high, item.kind)}</b></span>
       <span><i>${t('detailLow')}</i><b>${formatPrice(quote.low, item.kind)}</b></span>
       <span><i>${t('detailVolume')}</i><b>${formatVolume(quote.volume)}</b></span>
-      <span><i>${t('detailTurnover')}</i><b>${formatPrice(quote.turnover, item.kind)}</b></span>
+      <span><i>${t('detailTurnover')}</i><b>${formatMoney(quote.turnover)}</b></span>
     </div>`;
-    return `<article class="quote-row${expanded ? ' expanded' : ''}" data-symbol="${escapeHtml(item.symbol)}" tabindex="0" role="button" aria-expanded="${expanded}" title="${t('toggleDetails')}">
+    const handle = editMode ? `<span class="drag-handle" tabindex="0" role="button" title="${t('dragHandle')}" aria-label="${t('dragHandle')}"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>` : '';
+    const remove = editMode ? `<button class="remove-button" data-remove="${escapeHtml(item.symbol)}" title="${t('removeWatch')}" aria-label="${t('removeWatch')}"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>` : '';
+    return `<article class="quote-row${expanded ? ' expanded' : ''}${editMode ? ' editing' : ''}" data-symbol="${escapeHtml(item.symbol)}" ${editMode ? 'draggable="true"' : ''} tabindex="0" role="button" aria-expanded="${expanded}" title="${editMode ? '' : t('toggleDetails')}">
       <div class="quote-main">
+        ${handle}
         <div class="quote-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.symbol)} <em class="kind-chip">${kindLabel(item.kind, currentLanguage())}</em></span></div>
         <div class="quote-price ${changeTone}"><strong>${formatPrice(quote.last, item.kind)}</strong><span>${formatPercent(quote.changePercent, currentLanguage())}</span></div>
-        <div class="move-buttons">
-          <button class="move-button" data-move="up" data-symbol="${escapeHtml(item.symbol)}" title="${t('moveUp')}" aria-label="${t('moveUp')}"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
-          <button class="move-button" data-move="down" data-symbol="${escapeHtml(item.symbol)}" title="${t('moveDown')}" aria-label="${t('moveDown')}"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
-        </div>
-        <button class="remove-button" data-remove="${escapeHtml(item.symbol)}" title="${t('removeWatch')}"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        ${remove}
       </div>
       ${detail}
     </article>`;
   }).join('');
   const timestamps = Object.values(quotes).map((quote) => quote.timestamp).filter(Number.isFinite);
   if (timestamps.length) elements.footerText.textContent = `${t('liveUpdated')} ${formatTime(Math.max(...timestamps), currentLanguage())}`;
+}
+
+// Edit-mode header: the button reads 完成 while editing, and the sort
+// control hides — sorting a list the user is dragging by hand makes no sense.
+function renderEditButton() {
+  elements.editButton.textContent = editMode ? t('doneAction') : t('editAction');
+  elements.editButton.classList.toggle('active', editMode);
+  elements.editButton.title = editMode ? t('doneAction') : t('editAction');
+  elements.editButton.setAttribute('aria-label', editMode ? t('doneAction') : t('editAction'));
+  elements.sortByChangeButton.hidden = editMode;
 }
 
 function renderSettings() {
@@ -241,6 +262,7 @@ function renderSettings() {
 function render() {
   if (!snapshot) return;
   applyLanguage();
+  renderEditButton();
   renderConnection();
   renderMarketStatus();
   renderWatchlist();
@@ -328,14 +350,6 @@ elements.searchResults.addEventListener('click', async (event) => {
 });
 
 elements.watchlist.addEventListener('click', async (event) => {
-  // The row's own buttons win over the row toggle: a move or remove click
-  // must never also expand or collapse the detail area.
-  const moveButton = event.target.closest('[data-move]');
-  if (moveButton) {
-    try { snapshot = await invoke('move_watch_item', { symbol: moveButton.dataset.symbol, direction: moveButton.dataset.move }); render(); }
-    catch (error) { showToast(error); }
-    return;
-  }
   const removeButton = event.target.closest('[data-remove]');
   if (removeButton) {
     const symbol = removeButton.dataset.remove;
@@ -343,6 +357,8 @@ elements.watchlist.addEventListener('click', async (event) => {
     catch (error) { showToast(error); }
     return;
   }
+  // In edit mode a row tap is for dragging, never for expanding details.
+  if (editMode) return;
   const row = event.target.closest('.quote-row');
   if (!row) return;
   const symbol = row.dataset.symbol;
@@ -352,13 +368,101 @@ elements.watchlist.addEventListener('click', async (event) => {
 
 // Keyboard: Enter/Space on a focused row toggles its detail area.
 // Buttons inside the row keep their own keyboard behaviour.
-elements.watchlist.addEventListener('keydown', (event) => {
+elements.watchlist.addEventListener('keydown', async (event) => {
+  const handle = event.target.closest('.drag-handle');
+  if (handle && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    // Keyboard reorder: the handle is focusable, so dragging is not
+    // pointer-only. Focus returns to the moved row's handle afterwards.
+    event.preventDefault();
+    const row = handle.closest('.quote-row');
+    const symbols = (snapshot?.watchlist || []).map((item) => item.symbol);
+    const index = symbols.indexOf(row.dataset.symbol);
+    const target = event.key === 'ArrowUp' ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= symbols.length) return;
+    [symbols[index], symbols[target]] = [symbols[target], symbols[index]];
+    try {
+      snapshot = await invoke('set_watchlist_order', { symbols });
+      render();
+      elements.watchlist.querySelector(`[data-symbol="${CSS.escape(row.dataset.symbol)}"] .drag-handle`)?.focus();
+    } catch (error) { showToast(error); }
+    return;
+  }
   if (event.key !== 'Enter' && event.key !== ' ') return;
   const row = event.target.closest('.quote-row');
-  if (!row || event.target.closest('button')) return;
+  if (!row || event.target.closest('button') || editMode) return;
   event.preventDefault();
   const symbol = row.dataset.symbol;
   expandedSymbol = expandedSymbol === symbol ? null : symbol;
+  renderWatchlist();
+});
+
+elements.editButton.addEventListener('click', () => {
+  editMode = !editMode;
+  renderEditButton();
+  renderWatchlist();
+});
+
+// HTML5 drag reorder (edit mode only). The drop position is decided by
+// which half of the hovered row the pointer is over; a line marks it.
+function dropTarget(event) {
+  const row = event.target.closest('.quote-row');
+  if (!row || row.dataset.symbol === draggingSymbol) return null;
+  const rect = row.getBoundingClientRect();
+  return { symbol: row.dataset.symbol, before: event.clientY < rect.top + rect.height / 2 };
+}
+
+elements.watchlist.addEventListener('dragstart', (event) => {
+  const row = event.target.closest('.quote-row');
+  if (!row || !editMode) { event.preventDefault(); return; }
+  draggingSymbol = row.dataset.symbol;
+  row.classList.add('dragging');
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', draggingSymbol);
+});
+
+elements.watchlist.addEventListener('dragover', (event) => {
+  if (!draggingSymbol) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.quote-row.drop-before, .quote-row.drop-after')
+    .forEach((row) => row.classList.remove('drop-before', 'drop-after'));
+  const target = dropTarget(event);
+  if (target) {
+    elements.watchlist.querySelector(`[data-symbol="${CSS.escape(target.symbol)}"]`)
+      ?.classList.add(target.before ? 'drop-before' : 'drop-after');
+  }
+});
+
+elements.watchlist.addEventListener('dragleave', (event) => {
+  if (!draggingSymbol) return;
+  event.target.closest('.quote-row')?.classList.remove('drop-before', 'drop-after');
+});
+
+elements.watchlist.addEventListener('drop', async (event) => {
+  if (!draggingSymbol) return;
+  event.preventDefault();
+  const target = dropTarget(event);
+  const symbols = (snapshot?.watchlist || []).map((item) => item.symbol);
+  const from = symbols.indexOf(draggingSymbol);
+  if (from >= 0 && target) {
+    symbols.splice(from, 1);
+    let to = symbols.indexOf(target.symbol);
+    if (!target.before) to += 1;
+    symbols.splice(to, 0, draggingSymbol);
+  }
+  document.querySelectorAll('.quote-row.drop-before, .quote-row.drop-after')
+    .forEach((row) => row.classList.remove('drop-before', 'drop-after'));
+  draggingSymbol = null;
+  if (from < 0 || !target) { renderWatchlist(); return; }
+  try { snapshot = await invoke('set_watchlist_order', { symbols }); render(); }
+  catch (error) { showToast(error); renderWatchlist(); }
+});
+
+elements.watchlist.addEventListener('dragend', () => {
+  if (!draggingSymbol) return;
+  draggingSymbol = null;
+  document.querySelectorAll('.quote-row.drop-before, .quote-row.drop-after, .quote-row.dragging')
+    .forEach((row) => row.classList.remove('drop-before', 'drop-after', 'dragging'));
   renderWatchlist();
 });
 
